@@ -81,6 +81,7 @@ fun sendOtherUserInfo(c: ClientSocket, targetCharName: String) {
     val targetSlot = Room.slots.find { it.user?.name.equals(targetCharName, ignoreCase = true) }
     val targetUser = targetSlot?.user
         ?: c.users.find { it.name.equals(targetCharName, ignoreCase = true) }
+        ?: bnbemu.server.Lobby.findOnlineUserByName(targetCharName)
 
     val bomberId = targetSlot?.bomber?.toInt() ?: 1
     val charItemId = when (bomberId) {
