@@ -1,0 +1,1489 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>泡泡堂</title>
+<style>
+  :root {
+    --sky-top: #79d2ff;
+    --sky-mid: #1a94e6;
+    --sky-deep: #0b5ea8;
+    --frame-border: #b8e8ff;
+    --panel: #f5fbff;
+    --ink: #0f3052;
+    --muted: #527394;
+    --orange-1: #ffd44d;
+    --orange-2: #ff9100;
+    --orange-edge: #c45b00;
+    --green-1: #7fe65b;
+    --green-2: #2ca81c;
+    --red-1: #ff7c7c;
+    --red-2: #d62d2d;
+    --blue-1: #5bc2ff;
+    --blue-2: #1277d1;
+    --shadow: 0 3px 10px rgba(7, 52, 99, 0.18);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    font-family: "Microsoft YaHei UI", "PingFang SC", "SimHei", sans-serif;
+    color: var(--ink);
+    background: linear-gradient(180deg, var(--sky-top) 0%, var(--sky-mid) 36%, var(--sky-deep) 100%);
+    min-height: 100vh;
+    overflow-x: hidden;
+    font-size: 13px;
+  }
+  img.px { image-rendering: pixelated; vertical-align: middle; }
+
+  .topbar {
+    position: sticky; top: 0; z-index: 40;
+    background: linear-gradient(180deg, #42b8ff 0%, #0d79d2 100%);
+    border-bottom: 2px solid #b5e7ff;
+    box-shadow: 0 3px 12px rgba(5, 42, 84, 0.32);
+    padding: 8px 14px;
+  }
+  .topbar-inner {
+    max-width: 1020px; margin: 0 auto;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .brand { display: flex; align-items: center; gap: 9px; color: #fff; }
+  .brand img { width: 30px; height: 30px; border-radius: 7px; border: 2px solid #fff; background: #0c62b0; }
+  .brand-title { font-size: 16px; font-weight: 800; letter-spacing: 1px; text-shadow: 0 1px 2px rgba(0,38,80,.65); }
+
+  .tabs {
+    display: flex; gap: 4px; background: rgba(7, 56, 108, 0.42);
+    padding: 3px; border-radius: 9px; border: 1px solid rgba(255,255,255,.42);
+  }
+  .tab-btn {
+    border: 0; border-radius: 6px; padding: 6px 14px;
+    background: transparent; color: #e2f5ff;
+    font-size: 12.5px; font-weight: 700; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px;
+    white-space: nowrap;
+  }
+  .tab-btn img { width: 16px; height: 16px; object-fit: contain; }
+  .tab-btn.active {
+    background: linear-gradient(180deg, #fffbe6 0%, #ffd55a 100%);
+    color: #5e2c00;
+    box-shadow: 0 1px 3px rgba(0,0,0,.25);
+  }
+
+  .status-bar { display: flex; align-items: center; gap: 6px; }
+  .conn-chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 99px;
+    background: rgba(5, 42, 88, 0.5); border: 1px solid rgba(255,255,255,.4);
+    color: #fff; font-size: 11.5px; font-weight: 700;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #4cff6b; box-shadow: 0 0 6px #4cff6b; }
+  .dot.warn { background: #ffd13b; box-shadow: 0 0 5px #ffd13b; }
+  .dot.err { background: #ff5e5e; box-shadow: 0 0 5px #ff5e5e; }
+
+  .wrap { max-width: 1020px; margin: 12px auto 24px; padding: 0 12px; }
+  .tab-pane { display: none; }
+  .tab-pane.active { display: block; }
+
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  @media (max-width: 720px) {
+    .grid-2, .grid-3 { grid-template-columns: 1fr; }
+  }
+
+  .card {
+    background: var(--panel);
+    border: 2px solid var(--frame-border);
+    border-radius: 11px;
+    box-shadow: var(--shadow), inset 0 0 0 1px #5ab6f2;
+    padding: 11px 13px;
+    margin-bottom: 10px;
+  }
+  .card-hd {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding-bottom: 7px; margin-bottom: 9px;
+    border-bottom: 1.5px solid #cbe7fa;
+    flex-wrap: wrap;
+  }
+  .card-title {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 13.5px; font-weight: 800; color: #0a4985;
+  }
+  .card-title img { width: 18px; height: 18px; object-fit: contain; }
+  .sub { font-size: 11.5px; color: var(--muted); }
+
+  /* Hero Launch Banner */
+  .hero-box {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    background: linear-gradient(135deg, #0d6ec4 0%, #1794eb 58%, #4dc3ff 100%);
+    border: 2px solid #c6ecff; border-radius: 12px;
+    padding: 12px 14px; margin-bottom: 10px; color: #fff;
+    box-shadow: var(--shadow);
+    flex-wrap: wrap;
+  }
+  .hero-art { display: flex; align-items: center; gap: 12px; flex: 1 1 280px; min-width: 0; }
+  .hero-mascot {
+    width: 114px; height: 82px; object-fit: cover;
+    border-radius: 9px; border: 2px solid #fff;
+    box-shadow: 0 2px 6px rgba(0,0,0,.28); flex-shrink: 0;
+  }
+  .hero-banner-img {
+    height: 78px; max-width: 240px; object-fit: cover;
+    border-radius: 9px; border: 2px solid rgba(255,255,255,.72);
+    display: block;
+  }
+  @media (max-width: 660px) {
+    .hero-banner-img { display: none; }
+    .hero-mascot { width: 88px; height: 64px; }
+  }
+  .hero-title { font-size: 18px; font-weight: 800; letter-spacing: .5px; text-shadow: 0 1px 3px rgba(0,35,80,.45); }
+  .hero-meta { display: flex; align-items: center; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+  .hero-pill {
+    display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 99px;
+    background: rgba(6, 48, 96, 0.36); border: 1px solid rgba(255,255,255,.45);
+    color: #fff; font-size: 11.5px; font-weight: 700;
+  }
+  .hero-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  /* Metrics & Keycaps */
+  .stat-strip {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px;
+  }
+  .stat-cell {
+    background: #fff; border: 1.5px solid #b5dcf8; border-radius: 8px;
+    padding: 7px 9px; text-align: center;
+  }
+  .stat-label { font-size: 11px; color: var(--muted); margin-bottom: 2px; }
+  .stat-num { font-size: 14.5px; font-weight: 800; color: #0a4985; }
+  .stat-num.gold { color: #c45b00; }
+
+  .key-grid {
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px;
+  }
+  @media (max-width: 520px) {
+    .key-grid { grid-template-columns: repeat(3, 1fr); }
+  }
+  .key-tile {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    background: #fff; border: 1.5px solid #b3dbf7; border-radius: 8px;
+    padding: 8px 4px; text-align: center;
+  }
+  .key-tile.active {
+    background: linear-gradient(180deg, #fffdf0 0%, #fff2c4 100%);
+    border-color: #e69500;
+  }
+  .key-tile kbd {
+    display: inline-block; min-width: 30px; padding: 2px 6px;
+    border-radius: 5px; border: 1px solid #8bc3ed;
+    border-bottom: 2px solid #5aa3db;
+    background: linear-gradient(180deg, #ffffff 0%, #e4f3ff 100%);
+    color: #0b4780; font-family: Consolas, monospace; font-size: 11.5px; font-weight: 800;
+  }
+  .key-tile span { font-size: 11.5px; font-weight: 700; color: var(--ink); }
+
+  /* Buttons */
+  .btn {
+    border: 1.5px solid #0e5aa4;
+    border-radius: 7px;
+    padding: 6px 11px;
+    font-size: 12px; font-weight: 700;
+    cursor: pointer;
+    background: linear-gradient(180deg, #ffffff 0%, #dbeeff 100%);
+    color: #0b447c;
+    box-shadow: 0 1px 0 #fff inset, 0 1.5px 3px rgba(0,40,90,.16);
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    white-space: nowrap;
+  }
+  .btn:hover { filter: brightness(1.04); }
+  .btn:active { transform: translateY(1px); }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .btn-sm { padding: 4px 9px; font-size: 11.5px; }
+  .btn-orange {
+    background: linear-gradient(180deg, var(--orange-1) 0%, var(--orange-2) 100%);
+    border-color: var(--orange-edge); color: #4d1f00;
+    box-shadow: 0 1px 0 #fff7c2 inset, 0 2px 5px rgba(130,50,0,.35);
+  }
+  .btn-lg { padding: 10px 22px; font-size: 14.5px; font-weight: 800; }
+  .btn-primary {
+    background: linear-gradient(180deg, var(--blue-1) 0%, var(--blue-2) 100%);
+    border-color: #094f94; color: #fff;
+  }
+  .btn-green {
+    background: linear-gradient(180deg, var(--green-1) 0%, var(--green-2) 100%);
+    border-color: #176e0d; color: #fff;
+  }
+  .btn-red {
+    background: linear-gradient(180deg, var(--red-1) 0%, var(--red-2) 100%);
+    border-color: #981616; color: #fff;
+  }
+  .btn-ghost {
+    background: rgba(255,255,255,.18); border-color: rgba(255,255,255,.55); color: #fff;
+  }
+
+  .pill {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 700;
+    background: #dff1ff; border: 1px solid #8ac7f2; color: #0e4a82;
+  }
+  .pill.ok { background: #e3f9dc; border-color: #6bc458; color: #19640f; }
+  .pill.warn { background: #fff3d6; border-color: #f0b13a; color: #7a4700; }
+  .pill.err { background: #ffe4e4; border-color: #ec7575; color: #8c1717; }
+
+  input[type=text], input[type=number], select {
+    padding: 5px 8px; border-radius: 6px;
+    border: 1.5px solid #88c2ed; background: #fff; color: var(--ink);
+    font-size: 12px; font-weight: 600;
+  }
+  input[type=range] { accent-color: #0d79d2; cursor: pointer; }
+  .row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+
+  /* Switch Tiles */
+  .mod-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 7px;
+  }
+  .mod-tile {
+    display: flex; align-items: center; justify-content: space-between; gap: 7px;
+    background: #fff; border: 1.5px solid #9fd0f5; border-radius: 8px;
+    padding: 8px 10px; cursor: pointer; user-select: none;
+  }
+  .mod-tile:hover { border-color: #218ce0; }
+  .mod-tile.on {
+    background: linear-gradient(180deg, #fffdf0 0%, #fff2c4 100%);
+    border-color: #e69500;
+  }
+  .mod-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .mod-left img { width: 22px; height: 22px; object-fit: contain; flex-shrink: 0; }
+  .mod-name { font-size: 12px; font-weight: 800; color: var(--ink); }
+  .sw-ind {
+    font-size: 10.5px; font-weight: 800; padding: 2px 7px; border-radius: 5px;
+    background: #e2edf7; color: #546e85; flex-shrink: 0;
+  }
+  .mod-tile.on .sw-ind { background: #2ca81c; color: #fff; }
+
+  .slider-row {
+    display: grid; grid-template-columns: 52px 1fr 40px; align-items: center; gap: 8px;
+    margin-bottom: 7px;
+  }
+  .slider-val {
+    text-align: center; font-weight: 800; color: #0a58a3;
+    background: #dff1ff; border: 1px solid #92c8f2; border-radius: 5px; padding: 2px 4px;
+  }
+
+  .drop-grid {
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px;
+  }
+  .drop-btn {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    padding: 7px 4px; border-radius: 8px; cursor: pointer;
+    background: #fff; border: 1.5px solid #96c9f2;
+    color: var(--ink); font-size: 11px; font-weight: 700;
+  }
+  .drop-btn:hover { background: #e9f6ff; border-color: #167cd4; }
+  .drop-btn:active { transform: translateY(1px); }
+  .drop-btn img { width: 28px; height: 28px; object-fit: contain; }
+
+  .seg { display: inline-flex; border: 1.5px solid #6ab4ec; border-radius: 7px; overflow: hidden; background: #e6f4ff; }
+  .seg button {
+    border: 0; padding: 4px 10px; background: transparent;
+    color: #124d85; font-size: 11.5px; font-weight: 700; cursor: pointer;
+  }
+  .seg button.active { background: #147cd6; color: #fff; }
+
+  /* Character Cards */
+  .char-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 8px;
+  }
+  .char-card {
+    background: #fff; border: 1.5px solid #9fd1f7; border-radius: 9px; padding: 9px;
+    display: flex; flex-direction: column; gap: 7px;
+  }
+  .char-card.owned { border-color: #6bc458; background: linear-gradient(180deg, #ffffff 0%, #f3fcf2 100%); }
+  .char-card.equipped {
+    border-color: #e69500;
+    background: linear-gradient(180deg, #fffef5 0%, #fff4cc 100%);
+    box-shadow: 0 0 0 1px rgba(230, 149, 0, 0.25);
+  }
+  .char-top { display: flex; gap: 9px; align-items: center; }
+  .char-top img.avatar {
+    width: 48px; height: 48px; border-radius: 8px; border: 1.5px solid #8ec6f2;
+    object-fit: contain; background: #e6f5ff; flex-shrink: 0;
+  }
+  .char-meta { min-width: 0; flex: 1; }
+  .char-name { font-size: 13px; font-weight: 800; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .char-stat { font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .char-actions { display: flex; gap: 6px; }
+  .char-actions .btn { flex: 1; }
+
+  .tbl-wrap { max-height: 260px; overflow: auto; border: 1px solid #b6ddf8; border-radius: 7px; background: #fff; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid #e3f2fc; text-align: left; }
+  th { background: #e8f5ff; color: #0e4a82; position: sticky; top: 0; font-weight: 800; }
+
+  details summary {
+    cursor: pointer; font-weight: 800; color: #0a4d8c; font-size: 12.5px;
+    padding: 2px 0; user-select: none;
+  }
+
+  #toast {
+    position: fixed; right: 14px; bottom: 14px; z-index: 90;
+    padding: 8px 14px; border-radius: 8px; font-size: 12.5px; font-weight: 700;
+    color: #fff; background: #0d5aa3; border: 1.5px solid #9bd8ff;
+    box-shadow: 0 6px 16px rgba(0,30,70,.35);
+    display: none; max-width: 340px;
+  }
+  #toast.err { background: #b92424; border-color: #ffb8b8; }
+
+  /* P0-3: account switch guard - every account-write control is locked while a switch is in flight */
+  .acct-write.acct-pending { opacity: .45; pointer-events: none; }
+  .acct-hint { display: none; font-size: 11.5px; color: #0b6fb5; font-weight: 700; }
+  body.acct-busy .acct-hint { display: inline; }
+
+  /* Mini Floating Bar Mode (?mini=1) */
+  html.mini-root, body.mini {
+    min-height: 0; height: 52px; width: 100%; overflow: hidden !important; margin: 0; padding: 0;
+  }
+  body.mini {
+    background: linear-gradient(180deg, #3fb4ff 0%, #0d72c9 100%);
+    border: 2px solid #b5e7ff; border-radius: 8px;
+  }
+  .mini-bar {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: nowrap;
+    height: 48px; padding: 0 8px; gap: 6px; overflow: hidden; white-space: nowrap;
+  }
+  .mini-grip {
+    cursor: move; color: #fff; font-weight: 800; font-size: 11.5px;
+    display: flex; align-items: center; gap: 5px; padding-right: 4px;
+    white-space: nowrap; flex-shrink: 0; user-select: none;
+  }
+  .mini-grip img { width: 22px; height: 22px; border-radius: 5px; border: 1px solid #fff; flex-shrink: 0; }
+  .mini-btn {
+    border: 1.5px solid #084888; border-radius: 6px; padding: 4px 7px;
+    background: linear-gradient(180deg, #fff 0%, #d8eeff 100%);
+    color: #0b4175; font-size: 11px; font-weight: 800; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; flex-shrink: 0;
+  }
+  .mini-btn.on { background: linear-gradient(180deg, #ffe266 0%, #ffa200 100%); border-color: #9e4b00; color: #401a00; }
+  .mini-btn img { width: 14px; height: 14px; object-fit: contain; flex-shrink: 0; }
+</style>
+</head>
+<body>
+
+<!-- ===== MINI FLOATING BAR ===== -->
+<div id="miniBarView" class="mini-bar" style="display:none">
+  <div id="miniDragGrip" class="mini-grip" title="按住拖动">
+    <img class="px" src="/assets/poptag_icon.png" alt="">
+    <span>泡泡堂</span>
+  </div>
+  <div class="row" style="gap:4px;flex-wrap:nowrap">
+    <button id="mGod" class="mini-btn" onclick="toggleMod('god')"><img class="px" src="/assets/ui/item_shield.png" alt="">真无敌</button>
+    <button class="mini-btn" onclick="quickMax()"><img class="px" src="/assets/ui/item_maxpower.png" alt="">全满</button>
+    <button class="mini-btn" onclick="revivePlayer()"><img class="px" src="/assets/ui/item_needle.png" alt="">复活</button>
+    <button class="mini-btn" onclick="killMonsters()"><img class="px" src="/assets/ui/item_monster.png" alt="">秒怪</button>
+    <button id="mTime" class="mini-btn" onclick="toggleUnlimitedQuick()"><img class="px" src="/assets/ui/item_timestop.png" alt="">无限时</button>
+    <button class="mini-btn" style="background:linear-gradient(180deg,#ffd44d,#ff9100);border-color:#a84d00;color:#4a1d00" onclick="launcherCall('expandMain')">展开</button>
+  </div>
+</div>
+
+<!-- ===== MAIN LAUNCHER UI ===== -->
+<div id="mainApp">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <img class="px" src="/assets/poptag_icon.png" alt="泡泡堂">
+        <div class="brand-title">泡泡堂</div>
+      </div>
+
+      <nav class="tabs">
+        <button class="tab-btn active" data-tab="home" onclick="switchTab('home')">
+          <img class="px" src="/assets/ui/item_bomb.png" alt="">主页
+        </button>
+        <button class="tab-btn" data-tab="combat" onclick="switchTab('combat')">
+          <img class="px" src="/assets/ui/item_superman.png" alt="">辅助
+        </button>
+        <button class="tab-btn" data-tab="chars" onclick="switchTab('chars')">
+          <img class="px" src="/assets/chars/char_00.png" alt="">角色与背包
+        </button>
+      </nav>
+
+      <div class="status-bar">
+        <span class="conn-chip"><span id="connDot" class="dot warn"></span><span id="connText">启动中</span></span>
+        <button id="miniTriggerBtn" class="btn btn-ghost btn-sm" style="display:none" onclick="launcherCall('toggleMini')">悬浮条</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <!-- ===== TAB 1: 主页 ===== -->
+    <section id="tab-home" class="tab-pane active">
+      <div class="hero-box">
+        <div class="hero-art">
+          <img class="hero-mascot" src="/assets/cn_mascot_hero.png" alt="">
+          <div>
+            <div class="hero-title">泡泡堂</div>
+            <div class="hero-meta">
+              <span class="hero-pill" id="heroRoomPill">待机</span>
+              <span class="hero-pill" id="heroMapPill" style="display:none"></span>
+            </div>
+          </div>
+          <img class="hero-banner-img" src="/assets/cn_shop_banner.png" alt="">
+        </div>
+
+        <div class="hero-actions" id="launcherControls">
+          <button id="btnLaunchGame" class="btn btn-orange btn-lg" onclick="launcherCall('launch')">开始游戏</button>
+          <button id="btnStopGame" class="btn btn-red" onclick="launcherCall('stop')">关闭</button>
+          <button class="btn btn-ghost btn-sm" onclick="launcherCall('checkUpdate')">检查更新</button>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-hd">
+            <span class="card-title"><img class="px" src="/assets/ui/item_luccibag.png" alt="">账号</span>
+            <span class="acct-hint" id="homeAccSwitchHint">读取中…</span>
+            <select id="homeAccSelect" onchange="onAccountChange(this.value)"></select>
+          </div>
+          <div class="stat-strip">
+            <div class="stat-cell">
+              <div class="stat-label">等级</div>
+              <div class="stat-num" id="homeLv">--</div>
+            </div>
+            <div class="stat-cell">
+              <div class="stat-label">金币</div>
+              <div class="stat-num gold" id="homeGold">--</div>
+            </div>
+            <div class="stat-cell">
+              <div class="stat-label">背包</div>
+              <div class="stat-num" id="homeBagCount">--</div>
+            </div>
+          </div>
+          <div class="row">
+            <button class="btn btn-primary btn-sm acct-write" onclick="setGold(9999999)">金币拉满</button>
+            <button class="btn btn-sm acct-write" onclick="applyPreset('supplies')">战斗补给</button>
+            <button class="btn btn-sm acct-write" onclick="applyPreset('bubbles')">精选水泡</button>
+            <button class="btn btn-sm acct-write" onclick="backupAccount()">备份存档</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">
+            <span class="card-title"><img class="px" src="/assets/ui/item_superman.png" alt="">快捷键</span>
+            <button id="btnHotkeys" class="btn btn-primary btn-sm" onclick="toggleHotkeys()">热键: 关</button>
+          </div>
+          <div class="key-grid" id="keyCapGrid">
+            <div class="key-tile"><kbd>F1</kbd><span>无敌</span></div>
+            <div class="key-tile"><kbd>F2</kbd><span>全满</span></div>
+            <div class="key-tile"><kbd>F3</kbd><span>复活</span></div>
+            <div class="key-tile"><kbd>F4</kbd><span>秒怪</span></div>
+            <div class="key-tile"><kbd>F5</kbd><span>无限时</span></div>
+          </div>
+          <div class="row" style="justify-content:flex-end;margin-top:9px">
+            <span class="sub" id="launcherStatusText">就绪</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 高级选项与日志 (默认折叠) -->
+      <div class="card">
+        <details>
+          <summary>高级选项与日志</summary>
+          <div style="margin-top:10px">
+            <div class="row" style="justify-content:space-between;margin-bottom:8px">
+              <span class="sub" id="questStagePill">新手任务进度: --</span>
+              <div class="row">
+                <button class="btn btn-sm btn-primary acct-write" onclick="questDebug('advance')">推进一步</button>
+                <button class="btn btn-sm acct-write" onclick="questDebug('reset')">重置任务</button>
+                <button class="btn btn-sm" onclick="loadNativeSystems();loadLogs()">刷新</button>
+              </div>
+            </div>
+            <div class="mod-grid" id="initSwitchGrid" style="margin-bottom:10px"></div>
+            <pre id="sysLogBox" style="margin:0;max-height:150px;overflow:auto;background:#0e243b;color:#cde8ff;padding:8px;border-radius:6px;font-size:11px"></pre>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- ===== TAB 2: 辅助 ===== -->
+    <section id="tab-combat" class="tab-pane">
+      <div class="card">
+        <div class="card-hd">
+          <span class="card-title"><img class="px" src="/assets/ui/item_shield.png" alt="">局内开关</span>
+          <select id="slotTargetSel" onchange="slotTargetMask=parseInt(this.value,10);renderModToggles()">
+            <option value="1">1P</option>
+            <option value="2">2P</option>
+            <option value="3">1P + 2P</option>
+            <option value="255">全员</option>
+          </select>
+        </div>
+        <div class="mod-grid">
+          <div id="togGod" class="mod-tile" title="免疫水泡、怪物与Boss伤害" onclick="toggleMod('god')">
+            <div class="mod-left"><img class="px" src="/assets/ui/item_shield.png" alt=""><span class="mod-name">真无敌</span></div>
+            <span class="sw-ind">关</span>
+          </div>
+          <div id="togAura" class="mod-tile" title="角色周身超人金光效果" onclick="toggleMod('aura')">
+            <div class="mod-left"><img class="px" src="/assets/ui/item_superman.png" alt=""><span class="mod-name">无敌光环</span></div>
+            <span class="sw-ind">关</span>
+          </div>
+          <div id="togAntiDevil" class="mod-tile" title="免疫方向反转与减速" onclick="toggleMod('antiDevil')">
+            <div class="mod-left"><img class="px" src="/assets/ui/item_devil.png" alt=""><span class="mod-name">防魔鬼</span></div>
+            <span class="sw-ind">关</span>
+          </div>
+          <div id="togPass" class="mod-tile" title="穿过可破坏木箱（可正常放泡）" onclick="toggleMod('pass')">
+            <div class="mod-left"><img class="px" src="/assets/ui/item_hollow.png" alt=""><span class="mod-name">穿木箱</span></div>
+            <span class="sw-ind">关</span>
+          </div>
+          <div id="togInfSupply" class="mod-tile" title="针、护盾、飞镖等局内不消耗" onclick="toggleMod('infiniteSupplies')">
+            <div class="mod-left"><img class="px" src="/assets/ui/item_needle.png" alt=""><span class="mod-name">无限道具</span></div>
+            <span class="sw-ind">关</span>
+          </div>
+          <div id="togAutoMax" class="mod-tile" title="进入对局自动拉满泡泡、威力与速度" onclick="toggleMod('autoMaxOnStart')">
+            <div class="mod-left"><img class="px" src="/assets/ui/item_maxpower.png" alt=""><span class="mod-name">开局满属</span></div>
+            <span class="sw-ind">关</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-hd">
+            <span class="card-title"><img class="px" src="/assets/ui/item_potion.png" alt="">属性</span>
+            <button class="btn btn-orange btn-sm" onclick="quickMax()">一键全满</button>
+          </div>
+          <div class="slider-row">
+            <span>泡泡</span>
+            <input id="slBomb" type="range" min="1" max="10" value="6" oninput="valBomb.textContent=this.value" onchange="pushStatsLive()">
+            <span id="valBomb" class="slider-val">6</span>
+          </div>
+          <div class="slider-row">
+            <span>威力</span>
+            <input id="slPower" type="range" min="1" max="10" value="7" oninput="valPower.textContent=this.value" onchange="pushStatsLive()">
+            <span id="valPower" class="slider-val">7</span>
+          </div>
+          <div class="slider-row">
+            <span>速度</span>
+            <input id="slSpeed" type="range" min="1" max="10" value="7" oninput="valSpeed.textContent=this.value" onchange="pushStatsLive()">
+            <span id="valSpeed" class="slider-val">7</span>
+          </div>
+          <div class="row" style="margin-top:9px;padding-top:7px;border-top:1px dashed #b9def7">
+            <label class="row" style="gap:4px;cursor:pointer"><input id="chkKick" type="checkbox" checked onchange="pushAbilitiesLive()">踢泡</label>
+            <label class="row" style="gap:4px;cursor:pointer"><input id="chkThrow" type="checkbox" checked onchange="pushAbilitiesLive()">手套</label>
+            <label class="row" style="gap:4px;cursor:pointer"><input id="chkPassBox" type="checkbox" onchange="pushAbilitiesLive()">穿箱</label>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">
+            <span class="card-title"><img class="px" src="/assets/ui/item_gold5000.png" alt="">脚下掉落</span>
+          </div>
+          <div class="drop-grid">
+            <button class="drop-btn" onclick="dropItem(0)"><img class="px" src="/assets/ui/item_bomb.png" alt="">水泡</button>
+            <button class="drop-btn" onclick="dropItem(1)"><img class="px" src="/assets/ui/item_potion.png" alt="">药水</button>
+            <button class="drop-btn" onclick="dropItem(2)"><img class="px" src="/assets/ui/item_roller.png" alt="">溜冰鞋</button>
+            <button class="drop-btn" onclick="dropItem(3)"><img class="px" src="/assets/ui/item_shoe.png" alt="">踢鞋</button>
+            <button class="drop-btn" onclick="dropItem(4)"><img class="px" src="/assets/ui/item_glove.png" alt="">手套</button>
+            <button class="drop-btn" onclick="dropItem(5)"><img class="px" src="/assets/ui/item_maxpower.png" alt="">超药</button>
+            <button class="drop-btn" onclick="dropItem(10)"><img class="px" src="/assets/ui/item_superman.png" alt="">超人</button>
+            <button class="drop-btn" onclick="dropItem(25)"><img class="px" src="/assets/ui/item_ufo.png" alt="">飞碟</button>
+            <button class="drop-btn" onclick="dropItem(36)"><img class="px" src="/assets/ui/item_tank.png" alt="">坦克</button>
+            <button class="drop-btn" onclick="dropItem(45)"><img class="px" src="/assets/ui/item_gold5000.png" alt="">金币</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-hd">
+            <span class="card-title"><img class="px" src="/assets/ui/item_monster.png" alt="">对局控制</span>
+            <div class="seg" id="killModeSeg">
+              <button data-mode="animated" class="active" onclick="setKillMode('animated')">演出</button>
+              <button data-mode="bomb" onclick="setKillMode('bomb')">炸弹</button>
+            </div>
+          </div>
+          <div class="row" style="margin-bottom:8px">
+            <button class="btn btn-red btn-sm" onclick="killMonsters()">秒怪</button>
+            <button class="btn btn-sm" onclick="killAi()">清AI</button>
+            <button class="btn btn-sm" onclick="clearBoxes()">清箱</button>
+            <button class="btn btn-green btn-sm" onclick="revivePlayer()">复活</button>
+            <button class="btn btn-orange btn-sm" onclick="winMatch()">直接胜利</button>
+            <button class="btn btn-sm" onclick="returnRoom()">回房间</button>
+          </div>
+          <div class="row" style="margin-bottom:7px">
+            <label class="row" style="gap:4px;cursor:pointer"><input id="chkMonsterDrops" type="checkbox" checked onchange="toggleMonsterDrops(this.checked)">怪物掉宝</label>
+            <input id="inNotice" type="text" placeholder="局内广播内容" style="flex:1;min-width:120px">
+            <button class="btn btn-primary btn-sm" onclick="sendNotice()">发送</button>
+          </div>
+          <div class="row" id="slotBadges"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">
+            <span class="card-title"><img class="px" src="/assets/ui/item_timestop.png" alt="">计时与地图</span>
+            <span class="pill" id="timerStatusPill">--</span>
+          </div>
+          <div class="row" style="margin-bottom:8px">
+            <button class="btn btn-primary btn-sm" onclick="toggleUnlimitedQuick()">无限时间</button>
+            <span class="sub">怪物</span><input id="inMonSec" type="number" value="180" style="width:62px" title="怪物模式秒数">
+            <span class="sub">激战</span><input id="inAiSec" type="number" value="180" style="width:62px" title="激战模式秒数">
+            <button class="btn btn-sm" onclick="saveTimers()">应用</button>
+          </div>
+          <div class="row">
+            <select id="mapSelect" style="flex:1;min-width:160px"></select>
+            <button class="btn btn-orange btn-sm" onclick="selectMapNow()">切换地图</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="monsterPanel" class="card" style="display:none">
+        <div class="card-hd">
+          <span class="card-title"><img class="px" src="/assets/ui/item_monster.png" alt="">怪物血量</span>
+        </div>
+        <div class="tbl-wrap">
+          <table><thead><tr><th>#</th><th>类型</th><th>阶位</th><th>血量</th><th>状态</th></tr></thead>
+          <tbody id="monsterTbody"></tbody></table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== TAB 3: 角色与背包 ===== -->
+    <section id="tab-chars" class="tab-pane">
+      <div class="card">
+        <div class="card-hd">
+          <span class="card-title"><img class="px" src="/assets/ui/item_luccibag.png" alt="">账号与商城</span>
+          <div class="row">
+            <span class="acct-hint" id="accSwitchHint">读取中…</span>
+            <select id="accSelect" onchange="onAccountChange(this.value)"></select>
+            <button class="btn btn-sm acct-write" onclick="backupAccount()">备份存档</button>
+          </div>
+        </div>
+        <div class="row" style="margin-bottom:8px">
+          <span>金币</span>
+          <input id="inGold" type="number" style="width:110px">
+          <button class="btn btn-primary btn-sm acct-write" onclick="setGold()">应用</button>
+          <button class="btn btn-sm acct-write" onclick="setGold(9999999)">拉满</button>
+          <span style="margin-left:8px">等级</span>
+          <input id="inLevel" type="number" min="1" max="720" style="width:66px">
+          <button class="btn btn-primary btn-sm acct-write" onclick="setLevel()">应用</button>
+        </div>
+        <div class="row">
+          <div id="togOneGold" class="mod-tile acct-write" style="padding:5px 10px" onclick="toggleOneGold()">
+            <div class="mod-left"><img class="px" src="/assets/ui/item_gold5000.png" style="width:18px;height:18px" alt=""><span class="mod-name">1金币特惠</span></div>
+            <span class="sw-ind">关</span>
+          </div>
+          <div id="togUnlockAll" class="mod-tile acct-write" style="padding:5px 10px" onclick="toggleUnlockAllChars()">
+            <div class="mod-left"><img class="px" src="/assets/chars/char_14.png" style="width:18px;height:18px" alt=""><span class="mod-name">全角色解锁</span></div>
+            <span class="sw-ind">关</span>
+          </div>
+          <span class="pill ok" id="charUnlockStats">-- / 30</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-hd">
+          <span class="card-title"><img class="px" src="/assets/chars/char_14.png" alt="">角色</span>
+          <div class="seg" id="charTierSeg">
+            <button data-tier="all" class="active" onclick="setCharTier('all')">全部</button>
+            <button data-tier="base" onclick="setCharTier('base')">基础</button>
+            <button data-tier="super" onclick="setCharTier('super')">超级</button>
+            <button data-tier="extended" onclick="setCharTier('extended')">扩展</button>
+          </div>
+        </div>
+        <div id="charStableGrid" class="char-grid"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-hd">
+          <span class="card-title"><img class="px" src="/assets/ui/item_bag.png" alt="">物品与背包</span>
+          <div class="seg" id="itemTabSeg">
+            <button data-view="catalog" class="active" onclick="switchItemView('catalog')">物品库</button>
+            <button data-view="bag" onclick="switchItemView('bag')">背包</button>
+          </div>
+        </div>
+        <div id="catalogFilterBar" class="row" style="margin-bottom:7px">
+          <input id="itemQuery" type="text" placeholder="搜索名称或 ID" style="flex:1;min-width:140px" oninput="debounceItems()">
+          <select id="itemCat" onchange="loadCatalog(1)"><option value="-1">全部分类</option></select>
+          <label class="row" style="gap:4px;cursor:pointer"><input id="itemShopOnly" type="checkbox" onchange="loadCatalog(1)">仅在售</label>
+          <span class="sub" id="catalogPageInfo"></span>
+        </div>
+        <div id="bagActionBar" class="row" style="display:none;margin-bottom:7px">
+          <input id="bagFilter" type="text" placeholder="搜索背包" style="flex:1" oninput="renderBag()">
+          <button class="btn btn-red btn-sm acct-write" onclick="clearBag()">清空背包</button>
+        </div>
+        <div id="catalogView" class="tbl-wrap">
+          <table><thead><tr><th>名称</th><th>分类</th><th>价格</th><th>操作</th></tr></thead>
+          <tbody id="catalogTbody"></tbody></table>
+          <div class="row" style="justify-content:center;padding:6px">
+            <button class="btn btn-sm" onclick="loadCatalog(itemPage-1)">上一页</button>
+            <button class="btn btn-sm" onclick="loadCatalog(itemPage+1)">下一页</button>
+          </div>
+        </div>
+        <div id="bagView" class="tbl-wrap" style="display:none">
+          <table><thead><tr><th>名称</th><th>分类</th><th>数量</th><th>状态</th><th>操作</th></tr></thead>
+          <tbody id="bagTbody"></tbody></table>
+        </div>
+      </div>
+
+      <div class="card">
+        <details>
+          <summary>结算倍率</summary>
+          <div class="row" style="margin:8px 0">
+            <button class="btn btn-sm" onclick="applyEconPreset(1)">1倍</button>
+            <button class="btn btn-sm" onclick="applyEconPreset(2)">2倍</button>
+            <button class="btn btn-sm" onclick="applyEconPreset(5)">5倍</button>
+            <button class="btn btn-orange btn-sm" onclick="applyEconPreset(10)">10倍</button>
+            <button class="btn btn-primary btn-sm" onclick="saveEconomy()">保存</button>
+          </div>
+          <div id="econInputs" class="grid-3"></div>
+        </details>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const IS_MINI = new URLSearchParams(location.search).get('mini') === '1';
+const IN_LAUNCHER = !!(window.chrome && window.chrome.webview);
+let currentAccount = '';
+let currentAccountDetail = null;
+// P0-3: account-switch fencing. acctReqSeq is bumped on every switch; any async response that
+// returns with a stale seq is discarded instead of overwriting the newly selected account.
+let acctReqSeq = 0;
+let acctSwitching = false;
+let bagAccount = '';
+let charDataAccount = '';
+let modsPushPending = 0;
+let playerMods = {};
+let roomState = {};
+let charData = null;
+let charTier = 'all';
+let slotTargetMask = 1;
+let itemPage = 1;
+let itemTimer = null;
+let toastTimer = null;
+let launcherState = {};
+let econValues = {};
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function toast(msg, kind) {
+  const t = document.getElementById('toast');
+  if (!t) return;
+  t.textContent = msg;
+  t.className = kind === 'err' ? 'err' : '';
+  t.style.display = 'block';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.style.display = 'none'; }, 2200);
+}
+
+async function api(url, body) {
+  const opt = body !== undefined
+    ? { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body) }
+    : { method: 'GET' };
+  const r = await fetch(url, opt);
+  const txt = await r.text();
+  let data = {};
+  try { data = txt ? JSON.parse(txt) : {}; } catch (_) { data = { raw: txt }; }
+  if (!r.ok) throw new Error(data.error || data.message || ('HTTP ' + r.status));
+  return data;
+}
+
+function launcherCall(action, payload) {
+  if (!IN_LAUNCHER) return;
+  window.chrome.webview.postMessage(JSON.stringify(Object.assign({ action }, payload || {})));
+}
+
+window.onLauncherState = function(st) {
+  launcherState = st || {};
+  const bL = document.getElementById('btnLaunchGame');
+  const bS = document.getElementById('btnStopGame');
+  const bH = document.getElementById('btnHotkeys');
+  const ls = document.getElementById('launcherStatusText');
+  if (bL) { bL.disabled = !!st.busy; bL.textContent = st.gameRunning ? '切回游戏' : '开始游戏'; }
+  if (bS) { bS.disabled = !!st.busy || (!st.gameRunning && !st.serverRunning); }
+  if (bH) {
+    bH.textContent = st.hotkeysEnabled ? '热键: 开' : '热键: 关';
+    bH.className = st.hotkeysEnabled ? 'btn btn-green btn-sm' : 'btn btn-primary btn-sm';
+  }
+  document.querySelectorAll('#keyCapGrid .key-tile').forEach(el => el.classList.toggle('active', !!st.hotkeysEnabled));
+  if (ls && st.statusText) ls.textContent = st.statusText;
+};
+
+function toggleHotkeys() {
+  launcherCall('setHotkeys', { enabled: !launcherState.hotkeysEnabled });
+}
+
+function switchTab(id) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === 'tab-' + id));
+  if (id === 'chars') { loadCharacters(); loadCatalog(itemPage); loadEconomy(); }
+  if (id === 'home') { loadNativeSystems(); }
+}
+
+if (IS_MINI) {
+  document.documentElement.classList.add('mini-root');
+  document.body.classList.add('mini');
+  document.getElementById('mainApp').style.display = 'none';
+  const bar = document.getElementById('miniBarView');
+  bar.style.display = 'flex';
+  const grip = document.getElementById('miniDragGrip');
+  if (grip) grip.addEventListener('mousedown', () => launcherCall('dragMini'));
+  requestAnimationFrame(() => {
+    const needed = Math.ceil(bar.scrollWidth + 8);
+    if (needed > 500) launcherCall('resizeMini', { width: needed });
+  });
+} else if (IN_LAUNCHER) {
+  document.getElementById('miniTriggerBtn').style.display = '';
+  launcherCall('ready');
+} else {
+  const ctl = document.getElementById('launcherControls');
+  if (ctl) {
+    ctl.innerHTML = '<span class="hero-pill">网页后台</span>';
+  }
+}
+
+// ===== Status & Polling =====
+async function refreshStatus() {
+  try {
+    const st = await api('/api/status');
+    roomState = st.room || {};
+    // Do not let a poll response that left before our single-field toggle landed overwrite it.
+    if (st.playerMods && modsPushPending === 0) playerMods = st.playerMods;
+
+    const dot = document.getElementById('connDot');
+    const txt = document.getElementById('connText');
+    if (st.onlineUsers > 0) {
+      dot.className = 'dot';
+      txt.textContent = '游戏中';
+    } else {
+      dot.className = 'dot warn';
+      txt.textContent = '就绪';
+    }
+
+    const rPill = document.getElementById('heroRoomPill');
+    const mPill = document.getElementById('heroMapPill');
+    if (rPill) {
+      rPill.textContent = roomState.matchRunning
+        ? ('对局中 · ' + (roomState.gameModeName || ''))
+        : (st.onlineUsers > 0 ? '在线' : '待机');
+    }
+    if (mPill) {
+      if (roomState.mapName) {
+        mPill.style.display = '';
+        mPill.textContent = roomState.mapName;
+      } else {
+        mPill.style.display = 'none';
+      }
+    }
+
+    const og = document.getElementById('togOneGold');
+    if (og) { og.classList.toggle('on', !!st.oneGoldShop); og.querySelector('.sw-ind').textContent = st.oneGoldShop ? '开' : '关'; }
+
+    renderModToggles();
+    renderRoomDetail();
+    if (!IS_MINI) {
+      if (!currentAccount || st.onlineUsers > 0) {
+        loadAccounts(true);
+      }
+      const charsTab = document.getElementById('tab-chars');
+      if (charsTab && charsTab.classList.contains('active') && currentAccount) {
+        loadCharacters();
+        loadAccountDetail(true);
+      }
+    }
+  } catch (e) {
+    const dot = document.getElementById('connDot');
+    const txt = document.getElementById('connText');
+    if (dot) dot.className = 'dot err';
+    if (txt) txt.textContent = '未连接';
+  }
+}
+
+function renderRoomDetail() {
+  const slots = roomState.slots || [];
+  const sb = document.getElementById('slotBadges');
+  if (sb) {
+    sb.innerHTML = slots.filter(s => s.hasUser || s.isAI).map(s => {
+      const label = s.hasUser ? ((s.index + 1) + 'P ' + esc(s.userName)) : ('AI-' + (s.index + 1));
+      return `<span class="pill ${s.alive?'ok':'err'}">${label} · ${s.alive?'存活':'阵亡'}</span>`;
+    }).join('');
+  }
+  const mons = roomState.monsters || [];
+  const mp = document.getElementById('monsterPanel');
+  const mt = document.getElementById('monsterTbody');
+  if (mp && mt) {
+    if (roomState.gameMode === 14 && mons.length > 0) {
+      mp.style.display = '';
+      mt.innerHTML = mons.map(m => `<tr>
+        <td>#${m.id}</td><td>${esc(m.type)}</td>
+        <td>${m.boss ? '<span class="pill warn">Boss</span>' : '小怪'}</td>
+        <td><b>${m.hp}</b> / ${m.maxHp}</td>
+        <td>${m.defeated ? '<span class="pill ok">已击败</span>' : '<span class="pill err">存活</span>'}</td>
+      </tr>`).join('');
+    } else {
+      mp.style.display = 'none';
+    }
+  }
+  const tp = document.getElementById('timerStatusPill');
+  if (tp) {
+    tp.textContent = roomState.unlimitedTime ? '无限时间' : `怪物 ${roomState.monsterTimeLimitSec||120}s / 激战 ${roomState.aiBattleTimeLimitSec||180}s`;
+  }
+  const mTime = document.getElementById('mTime');
+  if (mTime) mTime.classList.toggle('on', !!roomState.unlimitedTime);
+}
+
+function renderModToggles() {
+  const hasBit = mask => (mask & slotTargetMask) === slotTargetMask;
+  const setTile = (id, on) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.toggle('on', !!on);
+    const ind = el.querySelector('.sw-ind');
+    if (ind) ind.textContent = on ? '开' : '关';
+  };
+  setTile('togGod', hasBit(playerMods.godMask || 0));
+  setTile('togAura', hasBit(playerMods.auraMask || 0));
+  setTile('togAntiDevil', hasBit(playerMods.antiDevilMask || 0));
+  setTile('togPass', hasBit(playerMods.passMask || 0));
+  setTile('togInfSupply', !!playerMods.infiniteSupplies);
+  setTile('togAutoMax', !!playerMods.autoMaxOnStart);
+
+  const chkD = document.getElementById('chkMonsterDrops');
+  if (chkD) chkD.checked = playerMods.monsterDropsEnabled !== false;
+  document.querySelectorAll('#killModeSeg button').forEach(b =>
+    b.classList.toggle('active', b.dataset.mode === (playerMods.defaultKillMode || 'animated'))
+  );
+  const mGod = document.getElementById('mGod');
+  if (mGod) mGod.classList.toggle('on', ((playerMods.godMask || 0) & 1) !== 0);
+}
+
+// ===== Live In-Match Controls =====
+function maskHasAll(mask) {
+  return ((mask || 0) & slotTargetMask) === slotTargetMask;
+}
+// P1-10: every surface submits exactly one field, so the main window, the floating bar and the
+// launcher hotkeys can never overwrite each other with a stale full-group payload.
+async function pushModField(field, enabled, extra) {
+  modsPushPending++;
+  try {
+    const body = Object.assign({ field, enabled: !!enabled, slotMask: slotTargetMask }, extra || {});
+    playerMods = await api('/api/player/mods', body);
+    renderModToggles();
+    toast(playerMods.pushedLive ? '已实时生效' : '已保存');
+  } catch (e) { toast(e.message, 'err'); }
+  finally {
+    modsPushPending = Math.max(0, modsPushPending - 1);
+  }
+}
+function toggleMod(which) {
+  if (which === 'god') return pushModField('god', !maskHasAll(playerMods.godMask));
+  if (which === 'aura') return pushModField('aura', !maskHasAll(playerMods.auraMask));
+  if (which === 'antiDevil') return pushModField('antiDevil', !maskHasAll(playerMods.antiDevilMask));
+  if (which === 'pass') return pushModField('pass', !maskHasAll(playerMods.passMask));
+  if (which === 'infiniteSupplies') return pushModField('infiniteSupplies', !playerMods.infiniteSupplies);
+  if (which === 'autoMaxOnStart') return pushModField('autoMaxOnStart', !playerMods.autoMaxOnStart);
+}
+function toggleMonsterDrops(en) { pushModField('monsterDrops', !!en); }
+function setKillMode(m) { pushModField('killMode', m === 'bomb', { value: m }); }
+
+async function pushStatsLive() {
+  const bombs = parseInt(document.getElementById('slBomb').value, 10);
+  const power = parseInt(document.getElementById('slPower').value, 10);
+  const speed = parseInt(document.getElementById('slSpeed').value, 10);
+  try { await api('/api/player/stats', { slotMask: slotTargetMask, bombs, power, speed }); toast(`泡泡 ${bombs} · 威力 ${power} · 速度 ${speed}`); }
+  catch (e) { toast(e.message, 'err'); }
+}
+async function pushAbilitiesLive() {
+  const kick = document.getElementById('chkKick').checked ? 1 : 0;
+  const throwGlove = document.getElementById('chkThrow').checked ? 1 : 0;
+  const passBox = document.getElementById('chkPassBox').checked ? 1 : 0;
+  try { await api('/api/player/abilities', { slotMask: slotTargetMask, kick, throwGlove, passBox }); toast('能力已同步'); }
+  catch (e) { toast(e.message, 'err'); }
+}
+async function quickMax() {
+  try {
+    await api('/api/player/max', { slotMask: slotTargetMask });
+    document.getElementById('slBomb').value = 10; valBomb.textContent = '10';
+    document.getElementById('slPower').value = 10; valPower.textContent = '10';
+    document.getElementById('slSpeed').value = 10; valSpeed.textContent = '10';
+    toast('已拉满属性');
+  } catch (e) { toast(e.message, 'err'); }
+}
+async function dropItem(itemType) {
+  try {
+    await api('/api/player/drop', { slot: 0, itemType });
+    toast('已投放道具');
+  } catch (e) { toast(e.message, 'err'); }
+}
+async function killMonsters() {
+  try { await api('/api/room/kill-monsters', { mode: playerMods.defaultKillMode || 'animated' }); toast('已秒杀怪物'); }
+  catch (e) { toast(e.message, 'err'); }
+}
+async function killAi() {
+  try { await api('/api/room/kill-ai', {}); toast('已清除 AI'); } catch (e) { toast(e.message, 'err'); }
+}
+async function clearBoxes() {
+  try { await api('/api/room/clear-boxes', {}); toast('已清空木箱'); } catch (e) { toast(e.message, 'err'); }
+}
+async function revivePlayer() {
+  try { await api('/api/room/revive', { slot: 0 }); toast('已复活'); } catch (e) { toast(e.message, 'err'); }
+}
+async function winMatch() {
+  try { await api('/api/room/win', {}); toast('已直接胜利'); } catch (e) { toast(e.message, 'err'); }
+}
+async function returnRoom() {
+  try { await api('/api/room/return-room', {}); toast('已返回房间'); } catch (e) { toast(e.message, 'err'); }
+}
+async function sendNotice() {
+  const el = document.getElementById('inNotice');
+  const message = el.value.trim();
+  if (!message) return;
+  try { await api('/api/room/notice', { message }); el.value = ''; toast('已发送'); } catch (e) { toast(e.message, 'err'); }
+}
+// P1-7: unlimited time has its own single-field endpoint shared with the floating bar and F5.
+// It never carries the duration inputs or a hidden return-to-room delay.
+async function setInfiniteTime(enabled) {
+  try {
+    const r = await api('/api/match/infinite-time', { enabled: !!enabled });
+    roomState = Object.assign({}, roomState, r || {});
+    renderRoomDetail();
+    toast(enabled ? '已开启无限时间' : '已切回倒计时模式');
+  } catch (e) { toast(e.message, 'err'); }
+}
+async function toggleUnlimitedQuick() {
+  setInfiniteTime(!roomState.unlimitedTime);
+}
+async function saveTimers() {
+  try {
+    await api('/api/room/timers', {
+      aiBattleTimeLimitSec: parseInt(document.getElementById('inAiSec').value, 10) || 180,
+      monsterTimeLimitSec: parseInt(document.getElementById('inMonSec').value, 10) || 120,
+      returnToRoomDelayMs: roomState.returnToRoomDelayMs || 10000,
+      unlimitedTime: !!roomState.unlimitedTime
+    });
+    refreshStatus(); toast('计时已应用');
+  } catch (e) { toast(e.message, 'err'); }
+}
+async function loadMaps() {
+  try {
+    const d = await api('/api/maps');
+    const sel = document.getElementById('mapSelect');
+    sel.innerHTML = (d.maps || []).map(m => `<option value="${m.mapId}" data-theme="${m.themeId}">${esc(m.zhName ? (m.zhName + ' (' + m.name + ')') : m.name)}</option>`).join('');
+  } catch (_) {}
+}
+async function selectMapNow() {
+  const sel = document.getElementById('mapSelect');
+  const opt = sel.options[sel.selectedIndex];
+  if (!opt) return;
+  try { await api('/api/room/select-map', { mapId: parseInt(opt.value, 10), themeId: parseInt(opt.dataset.theme, 10) }); toast('地图已切换'); }
+  catch (e) { toast(e.message, 'err'); }
+}
+
+// ===== Accounts, Characters & Shop =====
+// P0-3: shared guard for every account-write action. A click that belongs to the previously
+// selected account is refused instead of being submitted against the freshly selected one.
+function acctGuard(rowAccount) {
+  if (acctSwitching) { toast('账号切换中，请稍候再操作', 'err'); return false; }
+  if (rowAccount && rowAccount !== currentAccount) {
+    toast('账号已切换，本次操作已取消', 'err');
+    loadAccountDetail(); loadCharacters();
+    return false;
+  }
+  return true;
+}
+function updateAcctBusyUI() {
+  document.body.classList.toggle('acct-busy', acctSwitching);
+  document.querySelectorAll('.acct-write').forEach(el => {
+    el.classList.toggle('acct-pending', acctSwitching);
+    if (el.tagName === 'BUTTON') el.disabled = acctSwitching;
+  });
+}
+async function loadAccounts(silent) {
+  try {
+    const d = await api('/api/accounts');
+    const list = d.accounts || [];
+    const keyOf = a => a.accountKey || a.key || '';
+    const prev = currentAccount;
+    if (list.length && !list.some(a => keyOf(a) === currentAccount)) {
+      const online = list.find(a => a.online) || list[0];
+      currentAccount = keyOf(online);
+    }
+    const opts = list.map(a => {
+      const k = keyOf(a);
+      const label = (a.name || k) + (a.online ? ' · 在线' : '') + ' (Lv.' + a.level + ')';
+      return `<option value="${esc(k)}">${esc(label)}</option>`;
+    }).join('');
+    ['homeAccSelect', 'accSelect'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) {
+        if (el.innerHTML !== opts) el.innerHTML = opts;
+        el.value = currentAccount;
+      }
+    });
+    if (currentAccount !== prev) {
+      // The previously selected account vanished from the list: treat it as a real switch.
+      acctReqSeq++;
+      acctSwitching = true;
+      currentAccountDetail = null;
+      bagAccount = '';
+      charData = null;
+      charDataAccount = '';
+      updateAcctBusyUI();
+      renderBag();
+      renderCharacters();
+    }
+    if (currentAccount && (!silent || currentAccount !== prev)) {
+      loadAccountDetail(!!silent);
+      if (currentAccount !== prev) {
+        loadCharacters();
+        loadNativeSystems();
+      }
+    }
+  } catch (_) {}
+}
+function onAccountChange(k) {
+  if (k === currentAccount && !acctSwitching) return;
+  // Bump the sequence FIRST: every account/character response already in flight is now stale.
+  acctReqSeq++;
+  acctSwitching = true;
+  currentAccount = k;
+  currentAccountDetail = null;
+  bagAccount = '';
+  charData = null;
+  charDataAccount = '';
+  ['homeAccSelect', 'accSelect'].forEach(id => { const el = document.getElementById(id); if (el) el.value = k; });
+  renderBag();
+  renderCharacters();
+  updateAcctBusyUI();
+  loadAccountDetail(false);
+  loadCharacters();
+  loadNativeSystems();
+  toast('正在切换账号…');
+}
+async function loadAccountDetail(silent) {
+  if (!currentAccount) return;
+  const key = currentAccount;
+  const seq = acctReqSeq;
+  try {
+    const d = await api('/api/account?key=' + encodeURIComponent(key));
+    // P0-3: a late response for a previous selection must never overwrite the current account.
+    if (seq !== acctReqSeq || key !== currentAccount) return;
+    currentAccountDetail = d;
+    bagAccount = key;
+    document.getElementById('homeLv').textContent = 'Lv.' + d.level;
+    document.getElementById('homeGold').textContent = (d.lucci || 0).toLocaleString();
+    document.getElementById('homeBagCount').textContent = (d.items || []).length + ' 件';
+    const inGold = document.getElementById('inGold');
+    const inLevel = document.getElementById('inLevel');
+    if (inGold && (!silent || document.activeElement !== inGold)) inGold.value = d.lucci || 0;
+    if (inLevel && (!silent || document.activeElement !== inLevel)) inLevel.value = d.level || 1;
+    renderBag();
+    if (seq === acctReqSeq) acctSwitching = false;
+  } catch (_) {
+    if (seq === acctReqSeq && key === currentAccount) acctSwitching = false;
+  } finally {
+    if (seq === acctReqSeq) updateAcctBusyUI();
+  }
+}
+async function setGold(val) {
+  if (!currentAccount || !acctGuard()) return;
+  const g = val !== undefined ? val : parseInt(document.getElementById('inGold').value, 10);
+  try { await api('/api/account/gold', { accountKey: currentAccount, gold: g }); toast('金币已更新'); loadAccountDetail(); loadCharacters(); }
+  catch (e) { toast(e.message, 'err'); }
+}
+async function setLevel(val) {
+  if (!currentAccount || !acctGuard()) return;
+  const lv = val !== undefined ? val : parseInt(document.getElementById('inLevel').value, 10);
+  try { await api('/api/account/level', { accountKey: currentAccount, level: lv, expRemainder: 0 }); toast('等级已更新'); loadAccountDetail(); }
+  catch (e) { toast(e.message, 'err'); }
+}
+async function applyPreset(preset) {
+  if (!currentAccount || !acctGuard()) return;
+  try { await api('/api/account/preset', { accountKey: currentAccount, preset }); toast('已发放'); loadAccountDetail(); }
+  catch (e) { toast(e.message, 'err'); }
+}
+async function backupAccount() {
+  if (!currentAccount || !acctGuard()) return;
+  try { const r = await api('/api/account/backup', { accountKey: currentAccount }); toast('已备份: ' + r.backupPath.split(/[\\/]/).pop()); }
+  catch (e) { toast(e.message, 'err'); }
+}
+async function toggleOneGold() {
+  if (!acctGuard()) return;
+  const next = !document.getElementById('togOneGold').classList.contains('on');
+  try { await api('/api/shop/one-gold', { enabled: next }); refreshStatus(); loadCharacters(); loadCatalog(itemPage); toast(next ? '已开启 1 金币特惠' : '已恢复原价'); }
+  catch (e) { toast(e.message, 'err'); }
+}
+
+async function loadCharacters() {
+  const key = currentAccount;
+  const seq = acctReqSeq;
+  try {
+    const d = await api('/api/characters?key=' + encodeURIComponent(key));
+    // P0-3: never let a late character list for the old account replace the new one.
+    if (seq !== acctReqSeq || key !== currentAccount) return;
+    charData = d;
+    charDataAccount = key;
+    const uAll = document.getElementById('togUnlockAll');
+    if (uAll) {
+      uAll.classList.toggle('on', !!charData.unlockAll);
+      uAll.querySelector('.sw-ind').textContent = charData.unlockAll ? '开' : '关';
+    }
+    const list = (charData.characters || []).filter(c => !c.experimental);
+    const unlocked = list.filter(c => c.owned).length;
+    document.getElementById('charUnlockStats').textContent = `已解锁 ${unlocked} / ${list.length}`;
+    renderCharacters();
+  } catch (_) {}
+}
+function setCharTier(t) {
+  charTier = t;
+  document.querySelectorAll('#charTierSeg button').forEach(b => b.classList.toggle('active', b.dataset.tier === t));
+  renderCharacters();
+}
+function renderCharacters() {
+  const grid = document.getElementById('charStableGrid');
+  if (!grid) return;
+  if (!charData) {
+    grid.innerHTML = acctSwitching ? '<div class="sub" style="padding:12px">正在读取角色…</div>' : '';
+    return;
+  }
+  const list = (charData.characters || []).filter(c => !c.experimental && (charTier === 'all' || c.tier === charTier));
+  const tierName = { base: '基础', super: '超级', extended: '扩展' };
+  const gridAccount = charDataAccount || currentAccount;
+
+  grid.innerHTML = list.map(c => {
+    const cls = c.equipped ? 'char-card equipped' : (c.owned ? 'char-card owned' : 'char-card');
+    const badge = c.equipped
+      ? '<span class="pill warn">使用中</span>'
+      : `<span class="pill">${tierName[c.tier] || ''}</span>`;
+
+    let act;
+    if (c.free) {
+      act = `<div class="char-actions"><button class="btn btn-sm" onclick="selectCharacter(${c.bomberId})">房间切换</button></div>`;
+    } else if (c.cardOwned) {
+      act = c.equipped
+        ? `<div class="char-actions">
+             <button class="btn btn-green btn-sm" onclick="selectCharacter(${c.bomberId})">切换</button>
+             <button class="btn btn-red btn-sm acct-write" onclick="equipCharacter(${c.bomberId}, false, this.closest('.char-card').dataset.accountKey)">卸下</button>
+           </div>`
+        : `<div class="char-actions">
+             <button class="btn btn-primary btn-sm acct-write" onclick="equipCharacter(${c.bomberId}, true, this.closest('.char-card').dataset.accountKey)">穿戴</button>
+           </div>`;
+    } else if (c.owned) {
+      act = `<div class="char-actions"><button class="btn btn-green btn-sm" onclick="selectCharacter(${c.bomberId})">房间切换</button></div>`;
+    } else {
+      act = `<div class="char-actions"><button class="btn btn-orange btn-sm acct-write" onclick="buyCharacter(${c.bomberId}, this.closest('.char-card').dataset.accountKey)">购买 (${Number(c.price).toLocaleString()})</button></div>`;
+    }
+
+    return `<div class="${cls}" data-account-key="${esc(gridAccount)}">
+      <div class="char-top">
+        <img class="avatar px" src="${c.portrait}" alt="${esc(c.name)}">
+        <div class="char-meta">
+          <div class="char-name">${esc(c.name)} ${badge}</div>
+          <div class="char-stat">速 ${c.minSpeed}~${c.maxSpeed} · 泡 ${c.minBomb}~${c.maxBomb} · 威 ${c.minPower}~${c.maxPower}</div>
+        </div>
+      </div>
+      ${act}
+    </div>`;
+  }).join('');
+  updateAcctBusyUI();
+}
+async function buyCharacter(bomberId, acct) {
+  if (!acctGuard(acct)) return;
+  const accountKey = acct || currentAccount;
+  try {
+    const r = await api('/api/characters/buy', { accountKey, bomberId });
+    const nm = r.boughtName || ('#' + bomberId);
+    // P1-9: clearly separate "bought and worn" from "bought, takes effect next round".
+    if (r.purchased === false) {
+      toast('购买未生效：' + (r.message || '请稍后重试'), 'err');
+    } else if (r.equipped) {
+      toast('购买成功并已穿戴：' + nm);
+    } else if (r.inMatch) {
+      toast('购买成功，当前在对局中，下局生效：' + nm);
+    } else {
+      toast(r.message || ('购买成功：' + nm));
+    }
+    loadCharacters(); loadAccountDetail();
+  } catch (e) { toast(e.message, 'err'); }
+}
+async function equipCharacter(bomberId, equipped, acct) {
+  if (!acctGuard(acct)) return;
+  const accountKey = acct || currentAccount;
+  try {
+    await api('/api/characters/equip', { accountKey, bomberId, equipped });
+    toast(equipped ? '已穿戴' : '已卸下');
+    loadCharacters(); loadAccountDetail();
+  } catch (e) { toast(e.message, 'err'); }
+}
+async function selectCharacter(bomberId) {
+  try {
+    const r = await api('/api/characters/select', { slot: 0, bomberId });
+    toast('已切换为: ' + (r.name || ('#' + bomberId)));
+    loadCharacters();
+  } catch (e) { toast(e.message, 'err'); }
+}
+async function toggleUnlockAllChars() {
+  if (!acctGuard()) return;
+  const next = !(charData && charData.unlockAll);
+  try { await api('/api/characters/unlock-all', { enabled: next, accountKey: currentAccount }); toast(next ? '已开启全角色解锁' : '已关闭全角色解锁'); loadCharacters(); }
+  catch (e) { toast(e.message, 'err'); }
+}
+
+// ===== Items & Bag & Economy =====
+function switchItemView(v) {
+  document.querySelectorAll('#itemTabSeg button').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+  document.getElementById('catalogView').style.display = v === 'catalog' ? '' : 'none';
+  document.getElementById('catalogFilterBar').style.display = v === 'catalog' ? '' : 'none';
+  document.getElementById('bagView').style.display = v === 'bag' ? '' : 'none';
+  document.getElementById('bagActionBar').style.display = v === 'bag' ? '' : 'none';
+  if (v === 'bag') renderBag();
+}
+function debounceItems() { clearTimeout(itemTimer); itemTimer = setTimeout(() => loadCatalog(1), 220); }
+async function loadCatalog(page = 1) {
+  itemPage = Math.max(1, page);
+  const q = document.getElementById('itemQuery').value.trim();
+  const cat = document.getElementById('itemCat').value;
+  const shopOnly = document.getElementById('itemShopOnly').checked;
+  const catalogAccount = currentAccount;
+  try {
+    const d = await api(`/api/items?q=${encodeURIComponent(q)}&cat=${cat}&shopOnly=${shopOnly}&page=${itemPage}&size=30`);
+    const sel = document.getElementById('itemCat');
+    if (sel.options.length <= 1 && d.categories) {
+      for (const [k, v] of Object.entries(d.categories)) {
+        const o = document.createElement('option'); o.value = k; o.textContent = v; sel.appendChild(o);
+      }
+    }
+    const maxP = Math.max(1, Math.ceil(d.total / d.size));
+    document.getElementById('catalogPageInfo').textContent = `${d.page} / ${maxP}`;
+    document.getElementById('catalogTbody').innerHTML = (d.items || []).map(it => `<tr title="#${it.itemId} ${esc(it.origName)}">
+      <td><b>${esc(it.name)}</b></td>
+      <td><span class="pill">${esc(it.categoryName)}</span></td>
+      <td>${it.inShop ? (Number(it.price).toLocaleString() + ' 金') : '--'}</td>
+      <td>
+        <button class="btn btn-primary btn-sm acct-write" data-account-key="${esc(catalogAccount)}" onclick="giveItem(${it.itemId},1,this.dataset.accountKey)">发1</button>
+        ${it.category===1 ? `<button class="btn btn-sm acct-write" data-account-key="${esc(catalogAccount)}" onclick="giveItem(${it.itemId},99,this.dataset.accountKey)">x99</button>` : ''}
+      </td>
+    </tr>`).join('');
+  } catch (_) {}
+}
+function renderBag() {
+  const items = (currentAccountDetail && currentAccountDetail.items) || [];
+  const q = (document.getElementById('bagFilter')?.value || '').trim().toLowerCase();
+  const filtered = items.filter(it => !q || String(it.itemId).includes(q) || it.name.toLowerCase().includes(q));
+  const acct = bagAccount || currentAccount;
+  document.getElementById('bagTbody').innerHTML = filtered.map(it => `<tr title="#${it.itemId}" data-account-key="${esc(acct)}">
+    <td><b>${esc(it.name)}</b></td>
+    <td><span class="pill">${esc(it.categoryName)}</span></td>
+    <td><b>x${it.count}</b></td>
+    <td>${it.equipped ? '<span class="pill ok">已装备</span>' : '<span class="sub">背包</span>'}</td>
+    <td><button class="btn btn-red btn-sm acct-write" onclick="deleteItem(${it.itemId}, this.closest('tr').dataset.accountKey)">删除</button></td>
+  </tr>`).join('') || `<tr><td colspan="5" style="text-align:center;color:#527394">${acctSwitching ? '正在读取背包…' : '背包为空'}</td></tr>`;
+}
+async function giveItem(itemId, count, acct) {
+  if (!acctGuard(acct)) return;
+  const accountKey = acct || currentAccount;
+  try { await api('/api/account/item/give', { accountKey, itemId, count, mode: 'add' }); toast('已发放'); loadAccountDetail(); loadCharacters(); }
+  catch (e) { toast(e.message, 'err'); }
+}
+async function deleteItem(itemId, acct) {
+  if (!acctGuard(acct)) return;
+  const accountKey = acct || currentAccount;
+  try { await api('/api/account/item/delete', { accountKey, itemId }); toast('已删除'); loadAccountDetail(); loadCharacters(); }
+  catch (e) { toast(e.message, 'err'); }
+}
+async function clearBag() {
+  if (!acctGuard()) return;
+  if (!confirm('确认清空背包（保留扩容卡）？')) return;
+  try { await api('/api/account/bag/clear', { accountKey: currentAccount, keepExpansion: true }); toast('背包已清空'); loadAccountDetail(); loadCharacters(); }
+  catch (e) { toast(e.message, 'err'); }
+}
+
+const ECON_LABELS = {
+  'starting.gold': '初始金币', 'wallet.limit': '金币上限',
+  'battle.win.gold': '激战胜·金币', 'battle.win.exp': '激战胜·经验',
+  'battle.loss.gold': '激战败·金币', 'battle.loss.exp': '激战败·经验',
+  'monster.stage.gold': '怪物关·金币', 'monster.stage.exp': '怪物关·经验',
+  'monster.boss.gold': 'Boss关·金币', 'monster.boss.exp': 'Boss关·经验',
+  'monster.loss.gold': '怪物败·金币', 'monster.loss.exp': '怪物败·经验'
+};
+const ECON_DEFAULTS = {
+  'battle.win.gold': 2000, 'battle.win.exp': 200, 'battle.loss.gold': 500, 'battle.loss.exp': 60,
+  'monster.stage.gold': 1500, 'monster.stage.exp': 180, 'monster.boss.gold': 5000, 'monster.boss.exp': 500,
+  'monster.loss.gold': 400, 'monster.loss.exp': 50
+};
+async function loadEconomy() {
+  try {
+    const d = await api('/api/economy');
+    econValues = d.values || {};
+    document.getElementById('econInputs').innerHTML = Object.entries(ECON_LABELS).map(([k, lbl]) =>
+      `<label class="row" style="justify-content:space-between;font-size:11.5px"><span>${lbl}</span><input type="number" data-ek="${k}" value="${econValues[k]??0}" style="width:92px"></label>`
+    ).join('');
+  } catch (_) {}
+}
+async function applyEconPreset(mult) {
+  const body = {};
+  for (const [k, v] of Object.entries(ECON_DEFAULTS)) body[k] = v * mult;
+  try { await api('/api/economy', body); toast(`已设为 ${mult} 倍`); loadEconomy(); }
+  catch (e) { toast(e.message, 'err'); }
+}
+async function saveEconomy() {
+  const body = {};
+  document.querySelectorAll('#econInputs input[data-ek]').forEach(i => body[i.dataset.ek] = parseInt(i.value, 10) || 0);
+  try { await api('/api/economy', body); toast('已保存'); }
+  catch (e) { toast(e.message, 'err'); }
+}
+
+// ===== Advanced Options & Logs =====
+async function loadNativeSystems() {
+  const key = currentAccount;
+  const seq = acctReqSeq;
+  try {
+    const d = await api('/api/native/systems?key=' + encodeURIComponent(key));
+    if (seq !== acctReqSeq || key !== currentAccount) return;
+    const st = d.stats || {};
+    document.getElementById('questStagePill').textContent = `新手任务进度: ${st.questStageState||0} / 35`;
+    document.getElementById('initSwitchGrid').innerHTML = (d.switches || []).map(sw => `
+      <div class="mod-tile acct-write ${sw.enabled?'on':''}" title="${esc(sw.note)}" onclick="toggleInitSwitch('${esc(sw.name)}', ${!sw.enabled})">
+        <div class="mod-left"><span class="mod-name">${esc(sw.zhTitle)}</span></div>
+        <span class="sw-ind">${sw.enabled?'开':'关'}</span>
+      </div>
+    `).join('');
+    updateAcctBusyUI();
+  } catch (_) {}
+}
+async function toggleInitSwitch(name, en) {
+  if (!acctGuard()) return;
+  try {
+    await api('/api/native/systems', { switchName: name, switchEnabled: en, accountKey: currentAccount });
+    toast('已保存（重开游戏生效）');
+    loadNativeSystems();
+  } catch (e) { toast(e.message, 'err'); }
+}
+async function questDebug(questAction) {
+  if (!acctGuard()) return;
+  try {
+    await api('/api/native/systems', { questAction, accountKey: currentAccount });
+    toast(questAction === 'reset' ? '已重置任务' : '已推进任务');
+    loadNativeSystems(); loadAccountDetail();
+  } catch (e) { toast(e.message, 'err'); }
+}
+async function loadLogs() {
+  try {
+    const d = await api('/api/logs');
+    const lines = d.gmLogs || d.logs || [];
+    document.getElementById('sysLogBox').textContent = lines.join('\n') || '暂无日志';
+  } catch (_) {}
+}
+
+// Init
+refreshStatus();
+if (!IS_MINI) {
+  loadAccounts();
+  loadMaps();
+  loadNativeSystems();
+  loadLogs();
+}
+setInterval(refreshStatus, 2000);
+</script>
+</body>
+</html>

@@ -1,11 +1,11 @@
 Wriggle	困住并击破对手，将怪物送往对方阵营！\n送出怪物最多的一方获胜！
 MissionWriggleMsg	击破怪物并送往对方阵营！\n送出最多怪物即可获胜！
-Ch14	豪华皮蛋
-Ch18	豪华黑妞
-Ch17	豪华小乖
-LuxuryKephi	豪华胖墩
-SuperUni	豪华宝宝
-RoomGameTypeSelectToolTip	筛选游戏模式
+Ch14	皮蛋超人
+Ch18	超级黑妞
+Ch17	超级小强
+LuxuryKephi	墩小爷
+SuperUni	超级小乖
+RoomGameTypeSelectToolTip	选择游戏模式
 ChannelDesc0	欢迎来到本地泡泡堂！
 WriggleRandom	困住并击破怪物，将它们送往对方阵营！
 NoItemFound	未找到此物品，或该物品暂时不可用。
@@ -22,14 +22,14 @@ CreateDlgGameTypeNpcBattle	怪物模式
 WannaLeaveLadderRoom	离开房间将失去本房间收集的奖励，确定离开吗？
 ChannelDesc50	挑战你的技术！
 Gather11Balls	收集全部字母可获得额外奖励！
-ShowWaitRoomToolTip	只显示可加入的房间
+ShowWaitRoomToolTip	只显示等待中的房间
 ShowAllRoomToolTip	显示全部房间
 CreatePracticeRoomToolTip	进入单人自由练习
 ChatIgnoreToolTip	屏蔽名单
 ShoutToolTip	喇叭
-UserRejectJoinSession	无法加入此房间。
+UserRejectJoinSession	暂时无法加入这个房间。
 SSNMismatched2	背包已满，请先整理背包。
-SquareMsgDisconnect	连接已断开，请重新进入。
+SquareMsgDisconnect	广场连接已断开，请重新进入。
 LobbyButton	返回大厅
 ConnectedTo	在线：%s
 ConnectedTo2	在线：%s [%s]
@@ -43,7 +43,7 @@ ErrCantSelectMap	无法选择此地图，请换一张地图。
 CantSelectMap	无法选择此地图，请重新选择。
 InvalidMapReturnToLobby	地图加载失败，请重新选择地图。
 PurchaseItemBag	背包已满，是否购买扩展背包？
-ItemBagLimitOver	背包容量不足，请先整理背包。
+ItemBagLimitOver	背包容量已满。
 UMErrFullItemBag	背包已满，无法接收更多物品。
 FullOfItemBagOfOpposite	对方背包已满。
 WaitPrevExecEnd	服务器正在处理上一个请求，请稍候。
@@ -93,22 +93,16 @@ Cancel	取消
 Wait	等待
 AIBattleCannotOpenSlot	此模式无法加入电脑对手。
 AIBattleCannotCloseSlot	无法关闭此位置。
-SquareMsgDisconnect	广场连接已断开，请重新进入。
-UserRejectJoinSession	暂时无法加入这个房间。
 OnlyLobby	请返回大厅后再操作。
 BannedWhileShop	请先离开商城。
 BanChiefWhileShop	房主在商城时无法开始。
 GoToShop	前往商城
 GoToShopToBuy	请到商城购买物品。
-ShowAllRoomToolTip	显示全部房间
-ShowWaitRoomToolTip	只显示等待中的房间
 RoomGameTypeToolTip	游戏模式
-RoomGameTypeSelectToolTip	选择游戏模式
 InstantGoalDesc_EatNeedle	拾取自救针
 InstantGoalDesc_UseNeedle	使用自救针
 InstantGoalDesc_EatShield	拾取盾牌
 InstantGoalDesc_UseShield	使用盾牌
-ItemBagLimitOver	背包容量已满。
 AskExBusy	对方正在忙碌，请稍后再试。
 WaitForAccept	等待对方同意。
 ExCanceled	交易已取消。
@@ -141,7 +135,7 @@ umsubtabbomb	水泡
 umsubtabeffect	特殊效果
 umsubtabemotion	表情
 umsubtabclothes	服装
-umsubtabarticle	道具
+umsubtabarticle	前景
 umsubtabbag	背景
 umsubtaball	全部
 umsellerid	卖家
@@ -189,7 +183,7 @@ special04	网吧
 special02	推荐
 special00	首页
 soldout2	已售完
-slot02	道具
+slot02	前景
 slot06	入场效果
 slot04	排名
 slot05	名牌
@@ -210,7 +204,7 @@ roomdestroyed	房间已不存在。
 roominfochanged	房间信息已更新。
 roominfodlgid	账号
 restrictperiod	期限
-recommendlowwinratechannel	欢迎来到泡泡堂！
+recommendlowwinratechannel	欢迎来到经典国服泡泡堂！
 quit	退出
 optiondlgyes	是
 prespd	速度
@@ -422,14 +416,109 @@ set01	全套装扮
 set02	角色装扮
 set03	背景装饰
 set04	混合套装
-cash	点券
-lucci	金币
 optiondlgbgm	背景音乐
 optiondlgeffect	音效
-
 ItemRemainsPeriodMin	永久
 itemremainsperiodmin	永久
 aibattlenpcname00	歪仔
 aibattlenpcname01	阿八
 aibattlenpcname02	青宝
 aibattlenpcname03	嘿木
+EventExpUp	现在是经验奖励时间,额外奖励 %d%%经验值
+LuxuryMarid	蓝妹妹
+Ch08	月野兔
+Ch09	小忽
+Ch15	超级月野兔
+Ch16	洋葱妹妹
+Ch19	雷
+Ch21	海盗船长
+Ch22	圣诞老人
+Ch23	超级葱头
+Ch24	赤眼武道家
+Ch25	超级小忽
+Ch26	露西
+Ch27	超级雷
+Ch28	超级露西
+Ch29	超级洋葱妹妹
+Ch30	布朗熊
+Ch31	可妮兔
+PRERANK	最佳纪录
+EquipIndividualItemNew	已装备新道具：%s
+EquipQuestItemNew	已装备任务道具：%s
+EquipQuestItemInstead	已将 [%s] 替换为 [%s]
+InvalidLevelCreate	等级不符合要求，无法创建该模式房间。
+CannotQuestInShop	商店界面中无法进行任务。
+QuestRewardTitle	任务奖励
+AIBattleQuestAlreadyComplete	您已完成该激战任务！
+AIBattleQuestCantHaveMoreGarlic	无法携带更多大蒜。
+AIBattleQuestRewardExpMsg	获得激战任务奖励经验 +%d
+AIBattleQuestRewardItemMsg	获得激战任务奖励道具：%s
+AIBattleQuestRewardLucciMsg	获得激战任务奖励金币 +%d
+WelcomeToBnB_QuestName	熟悉泡泡堂
+WelcomeToBnB_InfoMsg00	欢迎来到泡泡堂！我是你的新手向导。点击右下角「下一步」开启新手教学任务吧。
+WelcomeToBnB_InfoMsg01	在这里我会一步步带你熟悉游戏里的经典操作、商店道具与各种对战模式，还有丰厚奖励等你拿！
+WelcomeToBnB_InfoMsg02	咦？海盗船长好像又在搞破坏了！先别慌，让我们一起做好准备。
+WelcomeToBnB_InfoMsg03	想在泡泡堂里大显身手，熟练掌握道具和模式可是必修课哦。
+WelcomeToBnB_InfoMsg04	首先来完成第 1 阶段的小热身：看到画面右上方的红色章鱼信箱了吗？
+WelcomeToBnB_MissionMsg01_1	【第1阶段】请点击画面中的信箱按钮，查看新手指南！
+WelcomeToBnB_InfoMsg06	太棒了！你已经学会查看新手情报了。
+WelcomeToBnB_InfoMsg07	记住哦：平时大厅右下角的「任务」按钮点开就能随时查看进度。
+WelcomeToBnB_InfoMsg08	每完成一个小目标，都能直接在这里领取金币和实用道具奖励。
+WelcomeToBnB_InfoMsg09	如果卡在某一步，也可以仔细看画面中的指引图标。
+WelcomeToBnB_InfoMsg10	准备好了吗？让我们继续往下看看第 1 阶段的奖励吧！
+WelcomeToBnB_InfoMsg11	第一份见面礼已经为你准备好啦。
+WelcomeToBnB_InfoMsg12	点击「下一步」即可领取第 1 阶段的新手奖励！
+WelcomeToBnB_InfoMsg13	【第1阶段完成】恭喜获得见面礼：金币 +10,000！
+WelcomeToBnB_InfoMsg14	接下来进入第 2 阶段：被水泡困住的时候怎么办？
+WelcomeToBnB_InfoMsg15	只要在「我的道具」里装备上【针】，关键时刻按数字键就能扎破水泡自救！
+WelcomeToBnB_InfoMsg16	装备好【针】之后，进一局游戏试试看吧。
+WelcomeToBnB_InfoMsg17	被敌人或自己的水泡困住时，按下快捷栏对应的数字键就能使用【针】脱困！
+WelcomeToBnB_InfoMsg18	记得看准时机，在泡泡爆开救出自己的一瞬间反击对手！
+WelcomeToBnB_InfoMsg19	去对局里亲身体验一次使用道具的感觉吧！
+WelcomeToBnB_MissionMsg02_1	【第2阶段】在对局中使用 1 次【针】或任意消耗品道具！（点击下一步可直接验证）
+WelcomeToBnB_InfoMsg21	【第2阶段完成】干得漂亮！奖励你：金币 +15,000、针 x5！
+WelcomeToBnB_InfoMsg22	道具用完了怎么办？没关系，大厅下方随时可以打开「商店」！
+WelcomeToBnB_InfoMsg23	本地单机版商店已全面开放金币购买，角色卡和局内道具都可以随意挑选。
+WelcomeToBnB_InfoMsg24	现在去「商店」买一件自己喜欢的道具或者角色解锁卡吧！
+WelcomeToBnB_MissionMsg03_1	【第3阶段】前往商店购买任意 1 件道具或角色解锁卡！
+WelcomeToBnB_InfoMsg26	【第3阶段完成】购物达人！奖励你：金币 +20,000、护盾 x5！
+WelcomeToBnB_InfoMsg27	接下来试试最刺激的【怪物模式】！
+WelcomeToBnB_InfoMsg28	帝企鹅、章鱼岛、海皇等经典关卡都在怪物模式等你挑战！
+WelcomeToBnB_MissionMsg04_1	【第4阶段】通关或完成怪物模式对局 3 场！（下方数字为剩余场次）
+WelcomeToBnB_InfoMsg30	【第4阶段完成】怪物克星！奖励你：金币 +30,000、针 x10！
+WelcomeToBnB_InfoMsg31	最后一步，去体验经典的竞技对抗吧！
+WelcomeToBnB_InfoMsg32	无论是人机激战还是普通自由模式，只要完成 3 场对局就大功告成！
+WelcomeToBnB_MissionMsg05_1	【第5阶段】完成任意普通 / 激战模式对局 3 场！（下方数字为剩余场次）
+WelcomeToBnB_InfoMsg34	【第5阶段完成】恭喜毕业！获得终极大奖：金币 +50,000、针 x20、护盾 x10！
+WelcomeToBnB_InfoMsg35	恭喜你已全部通关《熟悉泡泡堂》新手任务！尽情畅游经典国服泡泡堂吧！
+Novice_QuestName	新手9阶指南
+Novice_S1_L1	【1/9 新人报到】欢迎来到经典国服泡泡堂！
+Novice_S1_L2	点击下方按钮即可领取首份护盾见面礼。
+Novice_S1_L3	奖励：护盾 x5 + 金币 5,000
+Novice_S2_L1	【2/9 逛逛商城】在游戏内商店购买任意 1 件商品。
+Novice_S2_L2	购买后回来点下方按钮即可领奖！
+Novice_S2_L3	奖励：针 x10 + 金币 10,000
+Novice_S3_L1	【3/9 初试身手】完成任意模式对局 1 场。
+Novice_S3_L2	普通模式、激战模式或怪物模式均可计数！
+Novice_S3_L3	奖励：弹簧 x10 + 金币 15,000
+Novice_S4_L1	【4/9 初尝胜果】在任意对局中取得 1 场胜利。
+Novice_S4_L2	用好水泡连锁与道具就能轻松取胜！
+Novice_S4_L3	奖励：飞镖 x10 + 金币 20,000
+Novice_S5_L1	【5/9 怪物初探】击败 3 只怪物或通关 1 次怪物关。
+Novice_S5_L2	章鱼岛、海豹冰原、机器人工厂任你挑！
+Novice_S5_L3	奖励：野生山参 x5 + 金币 25,000
+Novice_S6_L1	【6/9 实力进阶】累计完成 3 场对局。
+Novice_S6_L2	越战越勇，掌握走位与卡泡技巧！
+Novice_S6_L3	奖励：遥控水泡 x10 + 金币 30,000
+Novice_S7_L1	【7/9 勇闯首领】通关 1 次 Boss 关或累计 5 场对局。
+Novice_S7_L2	挑战巨型海盗章鱼、海皇与帝企鹅王！
+Novice_S7_L3	奖励：穿透水泡 x15 + 金币 50,000
+Novice_S8_L1	【8/9 收集达人】商城累计购买 3 件道具或解锁新角色。
+Novice_S8_L2	商店海量炫酷水泡、装扮与角色卡等你收集！
+Novice_S8_L3	奖励：钻头 x15 + 金币 80,000
+Novice_S9_L1	【9/9 毕业大礼】角色达到 Lv.5 或累计取得 5 场胜利。
+Novice_S9_L2	达成后即可领取典藏水泡与十万金币毕业礼！
+Novice_S9_L3	奖励：彩虹泡泡 + 金币 100,000
+Novice_Done_L1	恭喜！你已完成全部 9 阶段新手指南挑战！
+Novice_Done_L2	所有阶梯奖励均已发放到你的背包与钱包。
+Novice_Done_L3	祝你在经典泡泡堂玩得开心！
