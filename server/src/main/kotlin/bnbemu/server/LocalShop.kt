@@ -15,12 +15,18 @@ data class LocalShopAccount(
     val equipment: Map<Int, Map<Int, Int>> = emptyMap(), // inventory -> equipment slot -> item ID
     val totalExperience: Int = 0,
     val rewardReceipts: List<String> = emptyList()
-)
+) {
+    val bagCapacity: Int
+        get() = if (LocalShopStore.BAG_EXPANSION_ID in items) LocalShopStore.CAPACITY + 50 else LocalShopStore.CAPACITY
+}
 enum class PurchaseStatus { OK, INVALID_PRODUCT, INVALID_QUANTITY, UNSUPPORTED_CURRENCY, INSUFFICIENT_FUNDS, BAG_FULL }
 data class PurchaseOutcome(val status: PurchaseStatus, val account: LocalShopAccount, val itemId: Int = 0, val added: Int = 0)
 
 class LocalShopStore(private val directory: Path) {
-    companion object { const val CAPACITY = 128 }
+    companion object {
+        const val CAPACITY = 128
+        const val BAG_EXPANSION_ID = 20069
+    }
     private val accounts = mutableMapOf<String, LocalShopAccount>()
     private fun key(name: String) = name.lowercase(java.util.Locale.ROOT)
     private fun file(name: String): Path {
@@ -38,7 +44,8 @@ class LocalShopStore(private val directory: Path) {
                 val count = p.getProperty(it).toInt().also { n -> require(n in 1..65535) }
                 id to count
             }
-            require(items.size <= CAPACITY)
+            val cap = if (BAG_EXPANSION_ID in items) CAPACITY + 50 else CAPACITY
+            require(items.size <= cap)
             val equipment = (0..1).associateWith { inventory ->
                 p.stringPropertyNames().filter { it.startsWith("equip.$inventory.") }.associate {
                     val slot = it.substringAfterLast('.').toInt().also { n -> require(n in 0..254) }
@@ -90,7 +97,7 @@ class LocalShopStore(private val directory: Path) {
         val added = product.count.toLong() * quantity
         val current = old.items[product.itemId] ?: 0
         if (added > 65535 || current + added > 65535) return fail(PurchaseStatus.INVALID_QUANTITY)
-        if (current == 0 && old.items.size >= CAPACITY) return fail(PurchaseStatus.BAG_FULL)
+        if (current == 0 && old.items.size >= old.bagCapacity) return fail(PurchaseStatus.BAG_FULL)
         val next = old.copy(lucci = old.lucci - cost.toInt(), items = old.items + (product.itemId to (current + added.toInt())))
         commit(name, next)
         return PurchaseOutcome(PurchaseStatus.OK, next, product.itemId, added.toInt())

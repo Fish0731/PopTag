@@ -70,10 +70,11 @@ class ChannelEntry(
         out.u8(subMapNo)
         out.u8(0x00)
         out.u8(0x00)
+        // minLevel = 1 (0x0001), maxLevel = 999 (0x03E7) so Lv.456~720 players can create/join rooms
         out.u8(0x01)
         out.u8(0x00)
-        out.u8(0xC7)
-        out.u8(0x01)
+        out.u8(0xE7)
+        out.u8(0x03)
         out.u8(0x00)
         out.u8(if (bigMap) 1 else 0)
         out.u8(0x01)
