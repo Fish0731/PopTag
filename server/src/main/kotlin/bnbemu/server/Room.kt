@@ -7,6 +7,8 @@ import bnbemu.isJP
 import bnbemu.netty.ClientSocket
 import bnbemu.netty.NettyServer.workerGroup
 import bnbemu.netty.PKT
+import bnbemu.packet.ANGEL_SUMMON_ITEM_ID
+import bnbemu.packet.UserItemUpdate
 import bnbemu.packet.room.*
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -15,17 +17,250 @@ import kotlin.random.Random
 
 // 之後改用class
 object Room {
+    @Volatile private var wriggleRound: LocalWriggleRound? = null
+    private var zombieSeedQueued = false
+    internal var zombieSeedDelayMs = 3000L
+    private val zombieInfected = ConcurrentHashMap.newKeySet<Int>()
+    private val zombieTransformed = ConcurrentHashMap.newKeySet<Int>()
+    private data class ZombieMedicine(val sequence: Int, val x: Int, val y: Int)
+    private var zombieMedicine: ZombieMedicine? = null
+    private var zombieMedicineRespawnPending = false
+    internal var zombieMedicineRespawnDelayMs = 8500L
+    private var zombieMedicineSequence = 600
+    private val zombieLoadedClients = mutableSetOf<ClientSocket>()
+    internal fun isZombieSeedBoard() = localGameMode == 0 &&
+        isZombieSeedMap(bnbemu.handler.room.mapIdTable[activeMapId]?.name)
+    private fun queueZombieSeed(loadedClient: ClientSocket?) {
+        if (!isEN || !matchRunning || gameOverSent || !isZombieSeedBoard() || zombieSeedQueued) return
+        val clients = uniqueClients.filter { it.ch?.isActive == true }.toSet()
+        if (clients.isEmpty()) return
+        if (loadedClient != null) {
+            if (loadedClient !in clients) return
+            zombieLoadedClients.add(loadedClient)
+            if (!zombieLoadedClients.containsAll(clients)) return
+        }
+        zombieSeedQueued = true
+        val receipt = economyReceipt
+        val map = activeMapId
+        executor.schedule({
+            synchronized(this@Room) {
+                if (receipt != economyReceipt || map != activeMapId || !matchRunning ||
+                    gameOverSent || !isZombieSeedBoard()) return@synchronized
+                val seed = chooseZombieSeed(slots.indices.filter {
+                    slots[it].isAlive && !slots[it].isAI && slots[it].user?.c?.ch?.isActive == true
+                }) ?: return@synchronized
+                zombieInfected.add(seed)
+                zombieTransformed.add(seed)
+                BC(ZombieSeedStart(seed))
+                println("[ZombieSeed] map=$map seedSlot=$seed")
+            }
+        }, zombieSeedDelayMs, TimeUnit.MILLISECONDS)
+    }
+    fun onZombieContact(client: ClientSocket, victim: Int, source: Int) {
+        val generation = roomGeneration.get()
+        executor.execute {
+            if (generation != roomGeneration.get() || !matchRunning || gameOverSent || !isZombieSeedBoard()) return@execute
+            if (victim !in slots.indices || source !in slots.indices || victim == source ||
+                slots[victim].user?.c !== client || !slots[victim].isAlive || !slots[source].isAlive ||
+                source !in zombieInfected || victim in zombieInfected) return@execute
+            zombieInfected.add(victim)
+            BC(ZombieContact(victim, source))
+            println("[Zombie] infected slot=$victim source=$source")
+        }
+    }
+    fun onZombieState(client: ClientSocket, action: Int, slot: Int) {
+        val generation = roomGeneration.get()
+        executor.execute {
+            if (generation != roomGeneration.get() || !matchRunning || gameOverSent || !isZombieSeedBoard()) return@execute
+            if (slot !in slots.indices || slots[slot].user?.c !== client || slot !in zombieInfected) return@execute
+            if (action == 1 || action == 5) {
+                BC(ZombieState(slot, boosted = action == 5))
+                if (action == 1) {
+                    zombieTransformed.add(slot)
+                    finishZombieRound(false)
+                }
+            }
+        }
+    }
+    fun onZombieMedicineSpawn(client: ClientSocket, slot: Int, x: Int, y: Int) {
+        val generation = roomGeneration.get()
+        val board = economyReceipt
+        executor.execute {
+            if (generation != roomGeneration.get() || board != economyReceipt || !matchRunning ||
+                gameOverSent || !isZombieSeedBoard() || zombieMedicine != null || zombieMedicineRespawnPending ||
+                uniqueClients.firstOrNull() !== client || slots.getOrNull(slot)?.user?.c !== client) return@execute
+            spawnZombieMedicine(x, y)
+        }
+    }
+    private fun spawnZombieMedicine(x: Int, y: Int, previous: ZombieMedicine? = null): Boolean {
+        val name = bnbemu.handler.room.mapIdTable[activeMapId]?.name ?: return false
+        val occupied = synchronized(bombs) {
+            bombs.map { ZombieMedicineCells.Cell(it.gridX, it.gridY) }.toMutableSet()
+        }
+        movableBoxes.values.forEach {
+            occupied.add(ZombieMedicineCells.Cell(it.gridX, it.gridY))
+            occupied.add(ZombieMedicineCells.Cell(it.targetX, it.targetY))
+        }
+        val lastCell = previous?.let { ZombieMedicineCells.Cell(it.x, it.y) }
+        val cell = ZombieMedicineCells.choose(name, x, y, occupied + listOfNotNull(lastCell))
+            ?: ZombieMedicineCells.choose(name, x, y, occupied)
+            ?: return false
+        val medicine = ZombieMedicine(zombieMedicineSequence, cell.x, cell.y)
+        zombieMedicineSequence = if (zombieMedicineSequence == 999) 600 else zombieMedicineSequence + 1
+        zombieMedicine = medicine
+        // S183 uses the ordinary ground-item registration path, including the
+        // board's item preparation step. Its coordinates are row then column.
+        BC(BattleItemDrop(medicine.sequence, 138, medicine.y, medicine.x))
+        println("[ZombieMedicine] spawn seq=${medicine.sequence} cell=${medicine.x},${medicine.y}")
+        return true
+    }
+    private fun scheduleZombieMedicineRespawn(previous: ZombieMedicine, delayMs: Long, generation: Long, board: String) {
+        zombieMedicineRespawnPending = true
+        executor.schedule({
+            if (generation != roomGeneration.get() || board != economyReceipt || !matchRunning ||
+                gameOverSent || !isZombieSeedBoard()) return@schedule
+            if (spawnZombieMedicine(-1, -1, previous)) {
+                zombieMedicineRespawnPending = false
+            } else {
+                scheduleZombieMedicineRespawn(previous, 1000, generation, board)
+            }
+        }, delayMs, TimeUnit.MILLISECONDS)
+    }
+    fun onZombieMedicinePickup(client: ClientSocket, slot: Int, x: Int, y: Int, sequence: Int): Boolean {
+        if (!isZombieSeedBoard()) return false
+        val generation = roomGeneration.get()
+        val board = economyReceipt
+        executor.execute {
+            if (generation != roomGeneration.get() || board != economyReceipt || !matchRunning || gameOverSent ||
+                slots.getOrNull(slot)?.user?.c !== client || !slots[slot].isAlive) return@execute
+            val medicine = zombieMedicine ?: return@execute
+            if (sequence != medicine.sequence || x != medicine.x || y != medicine.y || slot in zombieTransformed) {
+                println("[ZombieMedicine] pickup rejected slot=$slot seq=$sequence cell=$x,$y " +
+                    "expected=${medicine.sequence}@${medicine.x},${medicine.y} zombie=${slot in zombieTransformed}")
+                return@execute
+            }
+            zombieMedicine = null
+            // Native 5B6FE6 permits state 1 -> 0, but deliberately rejects
+            // completed zombie states 2/3 -> 0. Keep the server in agreement.
+            val cured = zombieInfected.remove(slot)
+            BC(EatItemResult(slot, y, x, sequence, 138), ZombieMedicineTaken(slot, cured))
+            scheduleZombieMedicineRespawn(medicine, zombieMedicineRespawnDelayMs, generation, board)
+            println("[ZombieMedicine] taken slot=$slot cured=$cured")
+        }
+        return true
+    }
+    private fun finishZombieRound(timedOut: Boolean) {
+        if (!matchRunning || gameOverSent || !isZombieSeedBoard() || (!timedOut && zombieInfected.isEmpty())) return
+        val players = slots.indices.filter { slots[it].user != null && slots[it].isAlive }.toSet()
+        if (players.isEmpty()) return
+        if (!timedOut && !zombieTransformed.containsAll(players)) return
+        val humans = players - zombieInfected
+        val winners = if (humans.isEmpty()) players.intersect(zombieInfected) else humans
+        emitMatchResult(humans.isNotEmpty(), winners.firstOrNull(),
+            if (humans.isEmpty()) "全员感染，僵尸胜利" else "倒计时结束，人类存活获胜", winners)
+    }
+    private fun isWriggleBoard() = localGameMode == 0 &&
+        bnbemu.handler.room.mapIdTable[activeMapId]?.name?.matches(Regex("Wriggle0[1-5]")) == true
+    private fun wriggleSenderSlots(client: ClientSocket) = slots.indices.filter { slots[it].user?.c === client }.toSet()
+    fun onWriggleControl(client: ClientSocket, command: Int, slot: Int, id: Int, first: Int, second: Int) {
+        val generation = roomGeneration.get()
+        executor.execute {
+            if (generation != roomGeneration.get() || !matchRunning || gameOverSent || !isWriggleBoard()) return@execute
+            val owned = wriggleSenderSlots(client)
+            when (command) {
+                5 -> wriggleRound?.position(owned, slot, id, first, second)
+                7 -> wriggleRound?.spawned(owned, slot, id, first)
+            }
+        }
+    }
+    fun onWriggleState(client: ClientSocket, id: Int, command: Int, payload: ByteArray, hitSlot: Int? = null) {
+        val generation = roomGeneration.get()
+        executor.execute {
+            if (generation != roomGeneration.get() || !matchRunning || gameOverSent || !isWriggleBoard()) return@execute
+            wriggleRound?.state(wriggleSenderSlots(client), id, command, payload, hitSlot, System.nanoTime() / 1_000_000)
+        }
+    }
+    fun onWriggleCreate(client: ClientSocket, type: Int, parameters: ByteArray): Boolean {
+        if (!isWriggleBoard()) return false
+        val generation = roomGeneration.get()
+        executor.execute {
+            if (generation != roomGeneration.get() || !matchRunning || gameOverSent || !isWriggleBoard()) return@execute
+            wriggleRound?.create(wriggleSenderSlots(client), type, parameters)
+        }
+        return true
+    }
+    private val kartRaceProgress = KartRaceProgress()
+    internal fun isKartBoard() = localGameMode == 0 &&
+        KartRaceRules.forMap(bnbemu.handler.room.mapIdTable[activeMapId]?.name) != null
+    fun onKartLap(client: ClientSocket, slot: Int, lap: Int, nextCheckpoint: Int) {
+        val generation = roomGeneration.get()
+        val receipt = economyReceipt
+        executor.execute {
+            if (generation != roomGeneration.get() || receipt != economyReceipt ||
+                !matchRunning || gameOverSent || localGameMode != 0) return@execute
+            val rule = KartRaceRules.forMap(bnbemu.handler.room.mapIdTable[activeMapId]?.name) ?: return@execute
+            if (resolveHumanSlot(client, slot) != slot || slots[slot].user == null) return@execute
+            val finished = kartRaceProgress.advance(slot, lap, nextCheckpoint, rule) ?: return@execute
+            println("[KartRace] slot=$slot laps=$lap/${rule.laps} nextCheckpoint=$nextCheckpoint/${rule.checkpoints} finished=$finished")
+            if (finished) emitMatchResult(true, slot, "赛车完成 ${rule.laps} 圈", setOf(slot))
+        }
+    }
+    private val battleDrops = LocalBattleDrops()
+    @Volatile private var battleAirplaneStartedNanos: Long? = null
+    @Volatile private var battleAirplaneLastNanos: Long? = null
+    private val battleAirplaneLoadedClients = ConcurrentHashMap.newKeySet<ClientSocket>()
+    internal fun recordBattlePickup(client: ClientSocket, slotId: Int, sequence: Int, type: Int) {
+        if (!matchRunning || gameOverSent || localGameMode != 16 || uniqueClients.firstOrNull() !== client) return
+        if (slots.getOrNull(slotId)?.hasSeat() != true) return
+        battleDrops.picked(slotId, sequence, type)
+    }
+    fun onBattleAirplane(client: ClientSocket, request: bnbemu.handler.room.BattleAirplaneRequest) {
+        val generation = roomGeneration.get()
+        executor.execute {
+            val started = battleAirplaneStartedNanos ?: return@execute
+            if (generation != roomGeneration.get() || !matchRunning || gameOverSent || localGameMode != 16 ||
+                uniqueClients.firstOrNull() !== client) return@execute
+            val board = bnbemu.handler.room.mapIdTable[activeMapId] ?: return@execute
+            if (request.theme != board.themeId) return@execute
+            val bounds = LocalMapBounds.forBoard(board.name) ?: return@execute
+            if (request.cells.size > bounds.width || request.cells.any { !bounds.contains(it.column, it.row) }) return@execute
+            val now = System.nanoTime()
+            if (battleAirplaneLastNanos?.let { now - it < TimeUnit.SECONDS.toNanos(7) } == true) return@execute
+            val allocated = battleDrops.allocate(request.cells.map { it.type }) ?: return@execute
+            battleAirplaneLastNanos = now
+            val elapsed = TimeUnit.NANOSECONDS.toMillis(now - started).coerceIn(0, Int.MAX_VALUE - 300L).toInt()
+            // 4725A6 fixes the native airplane wave's event ID to 1. Return the
+            // actual request context, not a captured map ID. The event owns the
+            // flight and item landing; do not also emit instant S183 drops.
+            BC(MapEventSync(request.context, request.theme, 1, elapsed + 300,
+                request.cells.mapIndexed { index, cell ->
+                    MapEventEntry(cell.type, allocated[index].sequence, cell.row, cell.column)
+                }))
+            println("[BattleAirplane] map=${board.name} context=${request.context} theme=${request.theme} items=${allocated.size}")
+        }
+    }
+    internal var matchBombers: Map<Int, Int> = emptyMap()
     private val executor: EventLoop = workerGroup.next()
     private var tickFuture: ScheduledFuture<*>? = null
     private val roomGeneration = AtomicLong()
     // Allow the result intro and XP/coin animations to finish before returning.
     // Intermediate monster boards keep their independent five-second transition.
     internal var returnToRoomDelayMs = 10000L
-    @Volatile private var matchRunning = false
+    @Volatile internal var matchRunning = false
     @Volatile private var monsterDeadlineNanos: Long? = null
     internal var monsterTimeLimitMs = bnbemu.packet.MONSTER_TIME_LIMIT_SEC * 1000L
     @Volatile private var aiBattleDeadlineNanos: Long? = null
     internal var aiBattleTimeLimitMs = bnbemu.packet.AI_BATTLE_TIME_LIMIT_SEC * 1000L
+    private val mapGhostSpawnAt = AtomicLong()
+    private val mapGhostCells by lazy {
+        requireNotNull(Room::class.java.getResourceAsStream("/data/haunted-map-spawns.tsv"))
+            .bufferedReader().useLines { lines ->
+                lines.associate { line ->
+                    val (name, column, row) = line.split('\t')
+                    name to (column.toInt() to row.toInt())
+                }
+            }
+    }
     private var monsterControlGranted = false
     private val releasedMonsterObjects = mutableSetOf<Int>()
     private val frozenMonsterObjects = mutableSetOf<Int>()
@@ -44,9 +279,13 @@ object Room {
     private var robotTransformed = false
     private val monsterKickRequests = mutableMapOf<Int, Pair<ByteArray, Long>>()
     private var monsterTransitionPending = false
-    private var monsterBoardLoadPending = false
-    private var monsterBoardStartSent = false
-    private var economyReceipt = ""
+    internal var monsterBoardLoadPending = false
+    internal var monsterBoardStartSent = false
+    internal var economyReceipt = ""
+    private val angelUsersThisBoard = mutableSetOf<Int>()
+    // Monster-stage initialization in the 2010 client sets the wait to 0xDAC ms.
+    internal const val ANGEL_RESCUE_WAIT_MS = 3500L
+    private val deathOrder = AtomicLong()
     private var economySettled = false
     private val pendingWalletNotices = mutableMapOf<ClientSocket,String>()
     private fun loadedMonsterStage(): LocalMonsterStage? {
@@ -89,7 +328,6 @@ object Room {
         }
     }
     internal var monsterBombContext = 0
-        private set
 
     fun observeBombContext(slotId: Int, context: Int, client: ClientSocket) {
         if (!matchRunning || localGameMode != 14 || context !in 0..2) return
@@ -120,13 +358,15 @@ object Room {
     fun refreshWaitingAppearance(user: User): Boolean {
         val index = slots.indexOfFirst { it.user === user }
         if (matchRunning || index < 0) return false
+        val bomber = if (slots[index].bomber.toInt() == RANDOM_BOMBER) RANDOM_BOMBER else user.selectedBomber
         BC(bnbemu.packet.PracticeRoomInfo(localBombStyle(user), user,slot=index),
-            bnbemu.packet.PracticeSetPlayer(index, user.selectedBomber))
+            bnbemu.packet.PracticeSetPlayer(index, bomber))
         return true
     }
 
     fun startGame(loadedMapId: Int = mapId) {
         economyReceipt = java.util.UUID.randomUUID().toString()
+        synchronized(angelUsersThisBoard) { angelUsersThisBoard.clear() }
         economySettled = false
         monsterBoardLoadPending = false
         monsterBoardStartSent = false
@@ -142,6 +382,15 @@ object Room {
         // 必须在这里做, 否则上一局阵亡的槽位会带着 DEAD 进入下一局,
         // 导致开局第一次死亡上报被当成重复上报吞掉、或开局即判定全灭。
         resetMatchState()
+        wriggleRound = null
+        zombieSeedQueued = false
+        zombieInfected.clear()
+        zombieTransformed.clear()
+        zombieMedicine = null
+        zombieMedicineSequence = 600
+        zombieMedicineRespawnPending = false
+        zombieLoadedClients.clear()
+        mapGhostSpawnAt.set(0)
         matchRunning = true
         monsterDeadlineNanos = null
         aiBattleDeadlineNanos = null
@@ -188,8 +437,14 @@ object Room {
     // DropObstacleResult (放置地面障碍物: 1=地雷, 2=陷阱, 3=香蕉皮 Item/BananaGround, 4=图钉 Item/PushpinGround)!
     private fun onTick() {
         val now = System.currentTimeMillis()
+        if (matchRunning && !gameOverSent) {
+            wriggleRound?.tick(System.nanoTime() / 1_000_000)?.let { winner ->
+                emitMatchResult(winner >= 0, winner.takeIf { it >= 0 }, "怪物争霸 90 秒结束")
+            }
+        }
         checkMonsterTimeout()
         checkAiBattleTimeout()
+        checkMapGhostSpawn()
         val stateChanged = mutableListOf<Bomb>()
 
         synchronized(bombs) {
@@ -222,9 +477,35 @@ object Room {
 
     // Start the countdown only after the actual player has loaded the board.
     // Repeated loading acknowledgements must never extend the round.
-    fun onBoardReady() {
-        if (matchRunning && localGameMode == 16 && aiBattleDeadlineNanos == null && !gameOverSent) {
-            aiBattleDeadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(aiBattleTimeLimitMs)
+    @Synchronized fun onBoardReady(loadedClient: ClientSocket? = null) {
+        queueZombieSeed(loadedClient)
+        if (isEN && matchRunning && !gameOverSent && isWriggleBoard() && wriggleRound == null) {
+            val round = LocalWriggleRound { BC(it) }
+            val roster = slots.indices.filter { slots[it].user != null }.map {
+                LocalWriggleRound.Player(it, slots[it].color.toInt())
+            }
+            if (round.begin(roster, System.nanoTime() / 1_000_000)) wriggleRound = round
+        }
+        if (isEN && matchRunning && !gameOverSent && localGameMode == 16) {
+            if (battleAirplaneStartedNanos == null) {
+                battleAirplaneStartedNanos = System.nanoTime()
+                if (loadedClient == null) BC(BattleAirplaneConfig())
+            }
+            // A slower client may still be in prepare stage when the broadcast
+            // arrives. Its own C149 guarantees the native game decoder is ready.
+            if (loadedClient != null && loadedClient in uniqueClients && battleAirplaneLoadedClients.add(loadedClient)) {
+                loadedClient.send(BattleAirplaneConfig())
+            }
+        }
+        if (isEN && matchRunning && !gameOverSent && localGameMode != 14 &&
+            bnbemu.handler.room.mapIdTable[activeMapId]?.name in mapGhostCells) {
+            mapGhostSpawnAt.compareAndSet(0, System.nanoTime() + TimeUnit.SECONDS.toNanos(25))
+        }
+        if (matchRunning && (localGameMode == 16 || localGameMode == 0) &&
+            aiBattleDeadlineNanos == null && !gameOverSent && !isWriggleBoard()) {
+            val limitMs = if (isZombieSeedBoard()) bnbemu.packet.ZOMBIE_TIME_LIMIT_SEC * 1000L
+                          else aiBattleTimeLimitMs
+            aiBattleDeadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limitMs)
         }
         if (monsterBoardLoadPending) {
             if (!monsterBoardStartSent) return
@@ -235,7 +516,7 @@ object Room {
             monsterDeadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(monsterTimeLimitMs)
         }
         if (matchRunning && localGameMode == 14 && !monsterControlGranted && !gameOverSent) {
-            val controller = slots.indexOfFirst { it.user != null }
+            val controller = slots.indexOfFirst { it.user != null && !it.isAI }
             if (controller < 0) return
             monsterControlGranted = true
             // Initial map monsters are already registered locally, but carry owner
@@ -243,6 +524,88 @@ object Room {
             // Nonexistent ids are safe no-ops; capacity is the native registry limit.
             repeat(MONSTER_OBJECT_CAPACITY) { BC(MonsterControl(it, controller)) }
             println("[Monster] Granted local control slot=$controller capacity=$MONSTER_OBJECT_CAPACITY")
+        }
+    }
+
+    internal fun checkMapGhostSpawn(nowNanos: Long = System.nanoTime()) {
+        val deadline = mapGhostSpawnAt.get()
+        if (deadline <= 0 || nowNanos < deadline || !matchRunning || gameOverSent) return
+        val name = bnbemu.handler.room.mapIdTable[activeMapId]?.name ?: return
+        val (column, row) = mapGhostCells[name] ?: return
+        val controller = slots.indexOfFirst { it.user != null && it.isAlive }
+        if (controller < 0 || !mapGhostSpawnAt.compareAndSet(deadline, -1)) return
+        BC(SpawnMapGhost(0, controller, column, row))
+    }
+
+    internal fun onUseDrill(client: ClientSocket, row: Int, column: Int, slot: Int, direction: Int) {
+        if (!matchRunning || gameOverSent || direction !in 0..3) return
+        val player = slots.getOrNull(slot) ?: return
+        if (player.user?.c !== client || !player.isAlive) return
+        val name = bnbemu.handler.room.mapIdTable[activeMapId]?.name ?: return
+        if (LocalMapBounds.forBoard(name)?.contains(column, row) != true) return
+        BC(UseDrillResult(row, column, slot, direction))
+    }
+
+    internal fun recordLocalSupplyUse(client: ClientSocket, inventory: Int, itemId: Int, previousQuantity: Int) {
+        if (!matchRunning || itemId !in bnbemu.packet.ShopCatalog.battleSupplyItemIds) return
+        if (localGameMode == 15 && itemId == 10000) return
+        val player = client.users.getOrNull(inventory) ?: return
+        if (slots.none { it.user === player }) return
+        try {
+            LocalShop.store.consumeEquipped(player.accountKey, itemId, previousQuantity)
+        } catch (e: java.io.IOException) {
+            System.err.println("[LocalSupplyUse] Unable to save item $itemId: ${e.javaClass.simpleName}")
+        }
+    }
+
+    internal fun requestAngelRescue(client: ClientSocket, casterId: Int, inventory: Int, x: Int, y: Int) {
+        val generation = roomGeneration.get()
+        val board = economyReceipt
+        executor.execute {
+            synchronized(angelUsersThisBoard) {
+                if (generation != roomGeneration.get() || board != economyReceipt || localGameMode != 14 ||
+                    !matchRunning || gameOverSent || monsterTransitionPending || monsterBoardLoadPending ||
+                    casterId in angelUsersThisBoard) return@execute
+                val caster = slots.getOrNull(casterId) ?: return@execute
+                val user = client.users.getOrNull(inventory) ?: return@execute
+                if (!client.ch.isActive || caster.isAI || !caster.isAlive || caster.user !== user ||
+                    user.c !== client) return@execute
+                // The original item rescues the teammate who has been dead for the shortest time.
+                val targetId = slots.indices.filter {
+                    val target = slots[it]
+                    target.user?.c?.ch?.isActive == true && !target.isAI && target.color == caster.color &&
+                        target.matchState == SlotMatchState.DEAD
+                }.maxByOrNull { slots[it].monsterDeathOrder } ?: return@execute
+                val deadline = monsterDeadlineNanos ?: return@execute
+                val now = System.nanoTime()
+                if (deadline <= now) return@execute
+                val boardStart = deadline - TimeUnit.MILLISECONDS.toNanos(monsterTimeLimitMs)
+                val elapsedMs = TimeUnit.NANOSECONDS.toMillis(now - boardStart).coerceAtLeast(1).toInt()
+                val itemId = ANGEL_SUMMON_ITEM_ID
+                val stock = LocalShop.store.account(user.accountKey).items[itemId] ?: return@execute
+                try {
+                    if (!LocalShop.store.consumeEquipped(user.accountKey, itemId, stock)) return@execute
+                } catch (e: java.io.IOException) {
+                    System.err.println("[AngelRescue] Unable to save consumed item: ${e.javaClass.simpleName}")
+                    return@execute
+                }
+                angelUsersThisBoard += casterId
+                val target = slots[targetId]
+                val recipient = target.user
+                target.matchState = SlotMatchState.REVIVING
+                BC(MonsterTeammateRescued(casterId, targetId, x, y, elapsedMs))
+                client.send(UserItemUpdate(slotType = inventory, itemId = itemId, quantity = stock - 1))
+                executor.schedule({
+                    if (generation == roomGeneration.get() && board == economyReceipt && matchRunning &&
+                        !gameOverSent && !monsterTransitionPending && !monsterBoardLoadPending) {
+                        if (target.user === recipient && target.matchState == SlotMatchState.REVIVING) {
+                            target.matchState = if (recipient?.c?.ch?.isActive == true)
+                                SlotMatchState.ALIVE else SlotMatchState.DEAD
+                        }
+                        finishMatchIfDecided()
+                    }
+                }, ANGEL_RESCUE_WAIT_MS, TimeUnit.MILLISECONDS)
+            }
         }
     }
 
@@ -582,6 +945,7 @@ object Room {
         defeatedMonsterObjects.add(objectId)
         BC(MonsterStageEvent(objectId, 4))
         println("[Monster] Boss popped id=$objectId slot=$playerSlot")
+        if (loadedMonsterStage()?.name?.startsWith("MonUnlimited") == true) checkMonsterStageClear()
     }
 
     fun onMonsterDamage(objectId: Int, damage: Int, playerSlot: Int) {
@@ -627,7 +991,8 @@ object Room {
         if (!matchRunning || localGameMode != 14 || gameOverSent || monsterTransitionPending) return
         val stage = loadedMonsterStage() ?: return
         if (monsterStageObjectives.isEmpty() || !monsterStageObjectives.all {
-                it in defeatedMonsterObjects && (it in releasedMonsterObjects || spawnedMonsterObjects[it]?.settlesOnDefeat == true)
+                it in defeatedMonsterObjects && (stage.name.startsWith("MonUnlimited") ||
+                    it in releasedMonsterObjects || spawnedMonsterObjects[it]?.settlesOnDefeat == true)
             }) return
         val next = stage.next?.let { name ->
             bnbemu.data.FxdynMapInfo.gameRecords.filter { it.flag == 0 }.withIndex().firstOrNull { it.value.name == name }
@@ -646,6 +1011,10 @@ object Room {
         BC(InitGameResult(mode = 0, mapId = 0), GameResult(winnerTeam = 0, delayFrames = 60, missionClear = false, rewards = rewards))
         executor.schedule({
             if (roomGeneration.get() != generation || !monsterTransitionPending) return@schedule
+            if (stage.name.startsWith("MonUnlimited")) {
+                rebuildCampaignBoard(next.index, next.value.sortOrder, generation)
+                return@schedule
+            }
             startGame(next.index)
             monsterBoardLoadPending = true
             monsterBombContext = 2
@@ -653,10 +1022,35 @@ object Room {
         }, 5000, TimeUnit.MILLISECONDS)
     }
 
+    private fun rebuildCampaignBoard(nextMapId: Int, nextThemeId: Int, generation: Long) {
+        val client = slots.getOrNull(Lobby.hostSlot)?.user?.c ?: uniqueClients.firstOrNull() ?: return
+        BC(ReturnToRoom())
+        executor.schedule({
+            if (roomGeneration.get() != generation || !monsterTransitionPending || !client.ch.isActive) return@schedule
+            uniqueClients.filter { it.ch.isActive }.forEach { peer ->
+                sendLocalRoomSnapshot(peer, includeInventory = false)
+            }
+            executor.schedule({
+                if (roomGeneration.get() == generation && monsterTransitionPending && client.ch.isActive) {
+                    bnbemu.handler.room.launchLocalMatch(client, nextMapId, nextThemeId, replenish = false)
+                }
+            }, 500, TimeUnit.MILLISECONDS)
+        }, 500, TimeUnit.MILLISECONDS)
+    }
+
     /** Only called by the explicitly armed, local one-shot crash reproduction. */
     internal fun advanceCrashProbeBoards() {
         val stage = loadedMonsterStage() ?: return
-        if (stage.name !in setOf("MonPen07", "MonPen08") || localGameMode != 14 || !matchRunning || !monsterControlGranted) return
+        if (localGameMode != 14 || !matchRunning || !monsterControlGranted) return
+        if (stage.name.startsWith("MonUnlimited")) {
+            for (id in stage.objectives) {
+                if (id in defeatedMonsterObjects) continue
+                onMonsterDamage(id, stage.monsters.getValue(id).hp, 0)
+                onMonsterFinish(id, 0)
+            }
+            return
+        }
+        if (stage.name !in setOf("MonPen07", "MonPen08")) return
         val targets = (stage.monsters.values.filter { it.initial } + spawnedMonsterObjects.values)
             .filter { it.id !in defeatedMonsterObjects && it.id !in releasedMonsterObjects }
             .filterNot { stage.name == "MonPen08" && LocalMonsterScriptDamage.permits(stage.name, it, 1) }
@@ -675,11 +1069,14 @@ object Room {
 
     internal fun checkAiBattleTimeout(nowNanos: Long = System.nanoTime()) {
         val deadline = aiBattleDeadlineNanos ?: return
-        if (!matchRunning || localGameMode != 16 || gameOverSent || nowNanos < deadline) return
+        if (!matchRunning || (localGameMode != 16 && localGameMode != 0) ||
+            gameOverSent || nowNanos < deadline) return
         aiBattleDeadlineNanos = null
-        // The challenge was not completed in time. Use the existing verified
-        // failure result / reward / return-to-room flow, never an extra death.
-        emitMatchResult(false, slots.indexOfFirst { it.isAI }.takeIf { it >= 0 } ?: 1, "激战模式时间耗尽")
+        if (isZombieSeedBoard()) {
+            finishZombieRound(true)
+            return
+        }
+        emitMatchResult(false, null, "对局时间耗尽")
     }
 
     // 客户端上报槽位事件 (Opcode 149) 时触发
@@ -762,7 +1159,14 @@ object Room {
     //     · AI 全灭 && 人类存活 → 人类胜 (胜利者取玩家槽位, GameResult winnerTeam = 0)
     //   结算包固定 1.5s 延迟下发: 客户端要先播完阵亡动画。
     //   顺序 op 169 InitGameResult → op 150 GameResult（缺 169/150 不弹结算窗）。
-    fun onBomberDie(slotId: Int) {
+    fun onBomberDie(slotId: Int, deathX: Int? = null, deathY: Int? = null) {
+        // The zombie component owns stun, recovery and round cleanup for
+        // both sides. A native OnDie report can arrive while a human is still
+        // visible at 00:00. Only infection changes sides on this board.
+        if (isZombieSeedBoard()) {
+            println("[Zombie] ignored native cleanup slot=$slotId")
+            return
+        }
         if (localGameMode == 14 && (monsterTransitionPending || monsterBoardLoadPending)) return
         if (slotId !in slots.indices) return
 
@@ -773,12 +1177,22 @@ object Room {
         //   · OUT_OF_MATCH → 空槽的错位/迟到上报, 忽略, 绝不能给没有 bomber 的槽位发 op 159
         //                  (客户端 0x0054C378 会拿 slotId 去 session 的 bomber 数组取对象)。
         if (slot.matchState != SlotMatchState.ALIVE) return
+        if (localGameMode == 14) slot.monsterDeathOrder = deathOrder.incrementAndGet()
         slot.matchState = SlotMatchState.DEAD
         if (localGameMode == 14)
             println("[MonsterDeathAudit] player=$slotId actualMap=$activeMapId selectedMap=$mapId defeated=${defeatedMonsterObjects.sorted()} released=${releasedMonsterObjects.sorted()}")
 
         // 广播 S→C op 159 BomberDie 触发客户端播放死亡动画与淘汰状态设置 (CA.exe 0x0054C378)
         BC(BomberDie(slotId))
+        if (localGameMode == 16 && slot.isAI && deathX != null && deathY != null) {
+            val board = bnbemu.handler.room.mapIdTable[activeMapId]?.name
+            val bounds = board?.let(LocalMapBounds::forBoard)
+            if (bounds?.contains(deathX, deathY) == true) {
+                battleDrops.death(slotId)?.let { drop ->
+                    BC(BattleItemDrop(drop.sequence, drop.type, deathX, deathY))
+                }
+            }
+        }
         println(
             "[Room] BomberDie slot=$slotId (" + (if (slot.user != null) "人类" else if (slot.isAI) "AI" else "空槽") +
                 ") | 存活人类=${slots.indices.filter { slots[it].user != null && slots[it].isAlive }} " +
@@ -808,8 +1222,10 @@ object Room {
     // ⚠️ 不要再给落败槽位广播 S→C op 159: 客户端本地阵亡时已经播过死亡动画 (OnDie 是本地函数),
     //    服务端只是"不知道", 再来一条 159 会让死亡动作重播。
     fun onLastTeamStanding(slotId: Int) {
+        if (isWriggleBoard() || isZombieSeedBoard()) return
+        if (localGameMode == 14) return
         if (slotId !in slots.indices) return
-        if (gameOverSent) return
+        if (gameOverSent || pvpDeathsPending || battleDeathsPending) return
 
         // 单座位房 (1 人无 AI) 客户端从第一帧就会满足"只剩一队", 那不是胜负而是没对手;
         // 真正参战的房间至少要有两个座位 (练习房 = 1 真人 + 1..7 AI)
@@ -839,6 +1255,7 @@ object Room {
      * 只有[人类]与[AI]两个阵营都还有人时才继续对局; 任一方空出则立刻结算。
      */
     private fun finishMatchIfDecided() {
+        if (isWriggleBoard() || isZombieSeedBoard()) return
         if (gameOverSent) return
 
         // 阵营划分: 有人坐着 = 人类阵营, isAI = AI 阵营。不参战的空槽两边都进不去。
@@ -852,13 +1269,48 @@ object Room {
         if(localGameMode==0) {
             val initialTeams=humanIdx.map {slots[it].color.toInt()}.distinct()
             val remainingTeams=humanAlive.map {slots[it].color.toInt()}.distinct()
-            if(initialTeams.size>=2 && remainingTeams.size==1) emitMatchResult(true,humanAlive.first())
+            if (initialTeams.size < 2 || remainingTeams.size > 1 || pvpDeathsPending) return
+            pvpDeathsPending = true
+            val generation = roomGeneration.get()
+            // The same blast can produce consecutive death reports for both teams.
+            executor.schedule({
+                if (roomGeneration.get() != generation) return@schedule
+                pvpDeathsPending = false
+                val survivors = slots.withIndex().filter { (_, slot) -> slot.user != null && slot.isAlive }
+                if (survivors.map { it.value.color }.distinct().size > 1) return@schedule
+                val survivor = survivors.firstOrNull()?.index
+                emitMatchResult(survivor != null, survivor)
+            }, 200, TimeUnit.MILLISECONDS)
+            return
+        }
+
+        if (localGameMode == 16) {
+            if (humanAlive.isNotEmpty() && (enemyIdx.isEmpty() || enemyAlive.isNotEmpty())) return
+            if (battleDeathsPending) return
+            battleDeathsPending = true
+            val generation = roomGeneration.get()
+            val board = economyReceipt
+            // Consecutive reports from the same explosion must settle together.
+            // Do not turn a human wipe into a draw while an NPC still survives.
+            executor.schedule({
+                if (roomGeneration.get() != generation || economyReceipt != board || !matchRunning) return@schedule
+                battleDeathsPending = false
+                if (gameOverSent) return@schedule
+                val humans = humanIdx.filter { slots[it].isAlive }
+                val enemies = enemyIdx.filter { slots[it].isAlive }
+                if (humans.isNotEmpty() && (enemyIdx.isEmpty() || enemies.isNotEmpty())) return@schedule
+                val winner = humans.firstOrNull() ?: enemies.firstOrNull()
+                emitMatchResult(humans.isNotEmpty(), winner, "存活人类=$humans 存活AI=$enemies")
+            }, 200, TimeUnit.MILLISECONDS)
             return
         }
 
         // 结束条件只有两个: 人类全灭, 或 AI 全灭 (enemyIdx 为空时不存在"AI 全灭"这种胜负)。
         // 这样即使将来开了纯人类 PvP 房, 死一个人也不会被误判成"敌人清空"。
         val humanWiped = humanAlive.isEmpty()
+        if (localGameMode == 14 && humanWiped && humanIdx.any {
+                slots[it].matchState == SlotMatchState.REVIVING && slots[it].user?.c?.ch?.isActive == true
+            }) return
         val enemyWiped = enemyIdx.isNotEmpty() && enemyAlive.isEmpty()
         if (!humanWiped && !enemyWiped) return   // 双方都还有人, 继续打
 
@@ -882,7 +1334,7 @@ object Room {
      * 固定顺序 op 169 InitGameResult → op 150 GameResult（客户端 0x55856A → 0x5584CC 建
      * CGameResultDocument，op 150 再填金币/经验并弹窗）。
      */
-    private fun settleEconomy(won: Boolean, boss: Boolean, winningTeam: Int? = null): Map<Int, LocalEconomy.Reward> {
+    private fun settleEconomy(won: Boolean, boss: Boolean, winningTeam: Int? = null, winningSlots: Set<Int>? = null): Map<Int, LocalEconomy.Reward> {
         if (economySettled || economyReceipt.isEmpty()) return emptyMap()
         economySettled = true
         val rewards = mutableMapOf<Int, LocalEconomy.Reward>()
@@ -890,7 +1342,7 @@ object Room {
         slots.forEachIndexed { index, slot ->
             val user = slot.user ?: return@forEachIndexed
             if (!credited.add(user.accountKey.lowercase(java.util.Locale.ROOT))) return@forEachIndexed
-            val requested=LocalEconomy.reward(localGameMode,winningTeam?.let {slot.color.toInt()==it} ?: won,boss)
+            val requested=LocalEconomy.reward(localGameMode,winningSlots?.contains(index) ?: winningTeam?.let {slot.color.toInt()==it} ?: won,boss)
             if(requested==LocalEconomy.Reward()) return@forEachIndexed
             try {
                 val before = LocalShop.store.account(user.accountKey)
@@ -912,22 +1364,26 @@ object Room {
         return rewards
     }
 
-    private fun emitMatchResult(humanWin: Boolean, winnerSlot: Int, detail: String = "") {
+    @Synchronized private fun emitMatchResult(humanWin: Boolean, winnerSlot: Int?, detail: String = "", winningSlots: Set<Int>? = null) {
         if (gameOverSent) return
         gameOverSent = true
+        val draw = winnerSlot == null
         println(
-            "[Room] 对局结束: " + (if (humanWin) "玩家胜" else "AI 胜") +
+            "[Room] 对局结束: " + (if (draw) "平局" else if (humanWin) "玩家胜" else "AI 胜") +
                 " | winnerSlot=$winnerSlot" + (if (detail.isEmpty()) "" else " | $detail")
         )
 
         val generation = roomGeneration.get()
         executor.schedule({
             if (roomGeneration.get() != generation || !gameOverSent) return@schedule
-            val winningTeam=if(localGameMode==0) slots[winnerSlot].color.toInt() else null
-            val rewards = settleEconomy(humanWin, loadedMonsterStage()?.monsters?.values?.any { it.boss } == true,winningTeam)
+            val winningTeam = if (localGameMode == 0 && winningSlots == null) winnerSlot?.let { slots[it].color.toInt() } else null
+            val rewards = settleEconomy(humanWin, loadedMonsterStage()?.monsters?.values?.any { it.boss } == true,winningTeam,winningSlots)
             BC(
-                InitGameResult(mode = 0, mapId = 0),
-                GameResult(winnerTeam = winningTeam ?: if (humanWin) 0 else 1, delayFrames = 60, rewards = rewards)
+                InitGameResult(mode = 0, mapId = 0, slotTeams = IntArray(8) {
+                    if (winningSlots != null && isZombieSeedBoard() && it in zombieInfected) 1 else 0
+                }),
+                GameResult(winnerTeam = if (draw) -1 else winningTeam ?: if (humanWin) 0 else 1,
+                    delayFrames = 60, rewards = rewards, winningSlots = winningSlots)
             )
             // 结算后停掉对局主循环 (水泡倒计时), 与客户端离开棋盘同步
             endGame()
@@ -982,6 +1438,8 @@ object Room {
 
     // 是否已经下发过本局结算 (防止重复结算)
     internal var gameOverSent = false
+    @Volatile private var pvpDeathsPending = false
+    @Volatile private var battleDeathsPending = false
 
     fun addBomb(
         slotId: Int,
@@ -1017,6 +1475,21 @@ object Room {
 
     fun getBomb(bombId: Int): Bomb? {
         return synchronized(bombs) {bombs.find { it.id == bombId }}
+    }
+
+    internal fun onDartHit(client: ClientSocket, bombId: Int, row: Int, column: Int, delayMs: Int) {
+        if (row !in 0..14 || column !in 0..14 || delayMs !in 0..1000) return
+        val generation = roomGeneration.get()
+        executor.execute {
+            if (roomGeneration.get() != generation || !matchRunning || gameOverSent ||
+                slots.none { it.user?.c === client && it.isAlive }) return@execute
+            synchronized(bombs) {
+                val bomb = bombs.firstOrNull { it.id == bombId && !it.isMoving && it.state != 0 } ?: return@synchronized
+                if (bomb.gridX != row || bomb.gridY != column) return@synchronized
+                val impactTime = System.currentTimeMillis() + delayMs
+                bomb.expireAt = minOf(bomb.expireAt, impactTime)
+            }
+        }
     }
 
     fun onBombKickThrow(actionSlot: Int, bombId: Int, fromRow: Int, fromColumn: Int, targetRow: Int, targetColumn: Int, duration: Int) {
@@ -1059,6 +1532,8 @@ object Room {
     fun endGame() {
         aiBattleDeadlineNanos = null
         matchRunning = false
+        Lobby.setInGame(false)
+        mapGhostSpawnAt.set(0)
         monsterDeadlineNanos = null
         tickFuture?.cancel(false)
         bombs.clear()
@@ -1083,11 +1558,20 @@ object Room {
      *    否则他的阵亡上报会被当成"不参战/重复上报"吞掉，该玩家阵亡后对局永远不会结束。
      */
     fun resetMatchState() {
+        kartRaceProgress.reset()
+        battleDrops.reset()
+        battleAirplaneStartedNanos = null
+        battleAirplaneLastNanos = null
+        battleAirplaneLoadedClients.clear()
         gameOverSent = false
+        pvpDeathsPending = false
+        battleDeathsPending = false
         slots.forEach { it.matchState = if (it.hasSeat()) SlotMatchState.ALIVE else SlotMatchState.OUT_OF_MATCH }
     }
 
     fun reset() {
+        slots.forEach { it.suspendedForMapCapacity = false }
+        matchBombers = emptyMap()
         pendingWalletNotices.clear()
         aiBattleDeadlineNanos = null
         economyReceipt = ""
@@ -1095,6 +1579,7 @@ object Room {
         monsterBoardLoadPending = false
         monsterBoardStartSent = false
         matchRunning = false
+        mapGhostSpawnAt.set(0)
         monsterDeadlineNanos = null
         cancelPendingReturn()
         tickFuture?.cancel(false)
@@ -1105,5 +1590,6 @@ object Room {
         nextScriptBombId = 600
         lastAirplaneTime = 0L
         resetMatchState()
+        Lobby.onRoomReset()
     }
 }

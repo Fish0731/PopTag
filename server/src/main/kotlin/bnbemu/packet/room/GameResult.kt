@@ -28,13 +28,16 @@ fun GameResult(
     expGained: Int = 0,
     lucciGained: Int = 0,
     missionClear: Boolean = true,
-    rewards: Map<Int, bnbemu.server.LocalEconomy.Reward> = emptyMap()
+    rewards: Map<Int, bnbemu.server.LocalEconomy.Reward> = emptyMap(),
+    winningSlots: Set<Int>? = null
 ) = PKT {
+    val draw = winnerTeam == -1
     val monsterMode = Room.localGameMode == 14
     val monsterFailed = monsterMode && winnerTeam != 0
     // 1. Header (11 字节)
-    Encode1(if (monsterFailed || !missionClear) 0 else 1) // No mission-clear effect on failure.
-    Encode1(winnerTeam)  // winnerTeam / slot
+    val localTwoPlayerMonster = monsterMode && Room.uniqueClients.any { it.users.size > 1 }
+    Encode1(if (monsterFailed || !missionClear || localTwoPlayerMonster) 0 else 1) // No mission-clear effect on failure.
+    Encode1(winnerTeam) // The native decoder reads -1 as the signed no-winner value.
     Encode1(0)           // unk3
     Encode1(0)           // Never claim a perfect victory for a failed round.
     Encode1(0)           // unk5
@@ -58,8 +61,8 @@ fun GameResult(
             // Both battle and stage-clear rows use the same native result enum.
             // 0=win, 1=draw, 2=loss; native 0x53F534 -> 0x53358E ->
             // 0x559239 (CGOLoseGlyph). Verified with isolated native execution.
-            val won=if(Room.localGameMode==0) slot.color.toInt()==winnerTeam else winnerTeam==0
-            Encode1(if (won) 0 else 2)
+            val won=winningSlots?.contains(slotIndex) ?: if(Room.localGameMode==0) slot.color.toInt()==winnerTeam else winnerTeam==0
+            Encode1(if (draw) 1 else if (won) 0 else 2)
             Encode1(0)
             Encode1(0)
             Encode1(0)
@@ -89,9 +92,15 @@ fun GameResult(
             Encode4(0)
             Encode4(earnedGold) // +0xa8: animated coin total, native 53E6B8
             Encode1(0)
+            // CZombieComponent::OnResult -> 541717 reads two counters after
+            // EACH human row, before parsing the next slot and final trailer.
+            if (Room.isZombieSeedBoard()) {
+                Encode1(0)
+                Encode1(0)
+            }
         } else if (isAI) {
             Encode1(2) // slotType = 2 (AI Bot)
-            Encode1(if (winnerTeam == 0) 2 else 0) // NPC loses when the human wins.
+            Encode1(if (draw) 1 else if (winnerTeam == 0) 2 else 0)
             Encode1(0)
             Encode1(0)
             Encode2(if (Room.localGameMode == 16) bnbemu.server.npcDifficultyBadgeLevel(slot!!.npcDifficulty) else slot!!.AILevel)

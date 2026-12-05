@@ -55,6 +55,11 @@ data class FxdynRecord(
     val tailReserved: String,  // 4 B
 )
 
+private val playerBattleGroups = setOf("Zombie", "Kart", "K01_Kart", "K01_KFG")
+
+internal val FxdynRecord.playerBattleOnly: Boolean
+    get() = group in playerBattleGroups
+
 object FxdynMapInfo {
     /** 342 条记录，顺序即协议。进程内只解析一次，改 JSON 后重启生效。 */
     val records: List<FxdynRecord> by lazy { parseRecords(readSourceText()) }
@@ -68,18 +73,43 @@ object FxdynMapInfo {
         val stream = FxdynMapInfo::class.java.getResourceAsStream("/data/local-map-expansion.json")
             ?: error("Missing verified local map expansion")
         val additions = stream.use { parseRecords(it.bufferedReader(StandardCharsets.UTF_8).readText()) }
-        check(additions.size == 98)
-        // Tomb12 also has legacy hidden flag-1/4 entries; its new flag-0
-        // playable record must not replace or renumber those captured records.
-        check(additions.none { extra -> records.any { (it.flag == 0 && it.name == extra.name) || it.id == extra.id } })
         val nativeIds = checkNotNull(javaClass.getResourceAsStream("/data/ported-native-map-indices.tsv"))
             .bufferedReader().use { it.readLines() }.associate {
                 val fields = it.split('\t'); fields[1] to fields[0].toInt()
             }
-        val virtualPools = setOf("MonSealRandom", "MonTurtleRandom", "MonRobotRandom")
-        check(additions.all { it.name in nativeIds || (it.name in virtualPools && it.subtype == 6 && it.sortOrder == 0) ||
-            (it.name == "TombRandom" && it.subtype == 1 && it.stage == "none") })
-        (records + additions).map { row -> row.copy(sortOrder = nativeIds[row.name] ?: row.sortOrder) }
+        mergeGameRecords(records, additions, nativeIds)
+    }
+
+    internal fun mergeGameRecords(
+        base: List<FxdynRecord>,
+        additions: List<FxdynRecord>,
+        nativeIds: Map<String, Int>,
+    ): List<FxdynRecord> {
+        check(base.size + additions.size <= 0xFFFF)
+        val ids = base.mapTo(mutableSetOf()) { it.id }
+        val visibleNames = base.filter { it.flag == 0 }.mapTo(mutableSetOf()) { it.name }
+        val virtualPools = setOf("MonSealRandom", "MonTurtleRandom", "MonRobotRandom", "MonUnlimitedRandom")
+        for (row in additions) {
+            // A previously hidden name may have a separate playable record.
+            check(ids.add(row.id)) { "Duplicate map record id: ${row.id}" }
+            check(row.flag != 0 || visibleNames.add(row.name)) { "Duplicate selectable map: ${row.name}" }
+            if (row.playerBattleOnly) {
+                val pool = row.name == "${row.group}Random" && row.subtype == 1 &&
+                    row.stage == "none" && row.sortOrder == 0 &&
+                    additions.any { it.group == row.group && it.subtype == 0 && it.name in nativeIds }
+                check(row.flag == 0 && (row.subtype == 0 && row.name in nativeIds || pool)) {
+                    "Player battle expansion needs a verified board or a populated random group: ${row.name}"
+                }
+                continue
+            }
+            val virtualPool = row.name in virtualPools && row.subtype == 6 &&
+                (row.sortOrder == 0 || row.name == "MonUnlimitedRandom" && row.sortOrder == nativeIds["MonUnlimited01"])
+            val dungeonPool = row.name == "TombRandom" && row.subtype == 1 && row.stage == "none"
+            val allRandom = row.name == "Random" && row.subtype == 1 && row.themeId == 0 &&
+                row.group == "Random" && row.stage == "none" && row.sortOrder == 0
+            check(row.name in nativeIds || virtualPool || dungeonPool || allRandom) { "Map is absent from the client index: ${row.name}" }
+        }
+        return (base + additions).map { row -> row.copy(sortOrder = nativeIds[row.name] ?: row.sortOrder) }
     }
     val localizedRecords: List<FxdynRecord> by lazy { gameRecords.map { it.copy(display = LocalChineseNames.map(it)) } }
     val localizedPlain: ByteArray by lazy { serializePlain(localizedRecords) }

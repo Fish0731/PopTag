@@ -24,6 +24,7 @@ import bnbemu.packet.localUserMapEntry
  *     UserSimpleInfoResult, SessionInfoResult, MyPageInfo, ItemDef, Unk310, Unk302]
  */
 val StageInitReq = PKTHandler { c ->
+    bnbemu.server.Lobby.onStageInit(c)
     bnbemu.server.Room.cancelPendingReturn()
     c.send(
         Unk310(), Unk302(),
@@ -33,7 +34,6 @@ val StageInitReq = PKTHandler { c ->
         UserSimpleInfoResult(), SessionInfoResult(c.users),
         MyPageInfo(
             session=c.users.firstOrNull()?.let {bnbemu.packet.encodeName(it.name)} ?: bnbemu.packet.SESSION_STRING,
-            users=c.users.mapIndexed {index,user ->bnbemu.packet.MyPageUser(index,user.id,bnbemu.packet.encodeName(user.name))}
         ), ItemDef(),
         Unk310(), Unk302(),
     )

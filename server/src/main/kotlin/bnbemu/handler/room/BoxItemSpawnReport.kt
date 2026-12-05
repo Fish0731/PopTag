@@ -32,7 +32,18 @@ val BoxItemSpawnReport = PKTHandler { c ->
         5 -> {
             // 角色死亡上报: first 为 slotId
             val slotId = first
-            Room.onBomberDie(slotId)
+            val slot = Room.slots.getOrNull(slotId) ?: return@PKTHandler
+            // AI deaths are reported only by the elected local battle controller.
+            // A different player's connection must never eliminate that player.
+            val ownedHuman = slot.user?.c === c
+            val controlledAi = Room.localGameMode == 16 && slot.isAI &&
+                Room.uniqueClients.firstOrNull() === c
+            if (!ownedHuman && !controlledAi) return@PKTHandler
+            // Optional battle-controller extension carries the actual death
+            // cell. Legacy human reports stay four bytes with no coordinates.
+            val position = if (controlledAi && readableBytes() == 4) Decode2 to Decode2 else null
+            if (readableBytes() != 0) return@PKTHandler
+            Room.onBomberDie(slotId, position?.first, position?.second)
         }
         4 -> {
             val slotId = Decode2

@@ -5,8 +5,53 @@ import bnbemu.netty.Decode2
 import bnbemu.netty.Decode4
 import bnbemu.netty.PKTHandler
 import bnbemu.packet.ChangeStage
+import bnbemu.packet.PracticeSlot103
+import bnbemu.packet.PracticeSlotReady
 import bnbemu.packet.room.SelectMap
+import bnbemu.server.FLAG_CLOSED
 import bnbemu.server.Room
+import bnbemu.server.bomber
+import bnbemu.server.state
+
+internal fun localMapSeatLimit(mapId: Int): Int = when {
+    mapIdTable[mapId]?.name?.startsWith("MonUnlimited") == true -> 4
+    mapIdTable[mapId]?.name?.matches(Regex("Wriggle0[1-5]")) == true -> 4
+    else -> localLegacyMapSeatLimit(mapIdTable[mapId]?.name)
+}
+
+private fun localLegacyMapSeatLimit(name: String?): Int = when (name) {
+    "Kart02", "Kart03", "Kart04", "Kart07", "Kart08", "Kart11", "Kart13" -> 4
+    "Kart14", "Kart15" -> 6
+    "Tomb09", "Tomb12", "Tomb14", "Tomb16" -> 6
+    else -> 8
+}
+
+internal fun fitLocalMapNpcSeats(mapId: Int) {
+    val limit = localMapSeatLimit(mapId)
+    val humanCount = Room.slots.count { it.user != null }
+    val aiSeats = Room.slots.indices.filter { Room.slots[it].isAI && Room.slots[it].user == null }
+    val available = (limit - humanCount).coerceAtLeast(0)
+    for (index in aiSeats.drop(available)) {
+        Room.slots[index].apply {
+            suspendedForMapCapacity = Room.localGameMode == 16
+            isAI = false
+            state = FLAG_CLOSED
+        }
+        Room.BC(PracticeSlotReady(index, 1), PracticeSlot103(index, false, 0, 0))
+    }
+    for (index in Room.slots.indices.filter {
+        val slot = Room.slots[it]
+        slot.suspendedForMapCapacity && slot.user == null && !slot.isAI
+    }.take((available - aiSeats.size).coerceAtLeast(0))) {
+        val slot = Room.slots[index]
+        slot.suspendedForMapCapacity = false
+        slot.isAI = true
+        slot.state = 0
+        Room.BC(PracticeSlotReady(index, 2), bnbemu.packet.PracticeSlot114(index, slot.bomber.toInt()),
+            bnbemu.packet.PracticeSetPlayer(index, slot.bomber.toInt()),
+            PracticeSlot103(index, true, 0, slot.npcDifficulty))
+    }
+}
 
 // CPrepareStage 发送选图请求 (CA.exe 0x51c60f): Encode2(themeId) + Encode4(mapId)
 // 服务端应答 S->C op 108 SelectMap: Encode2(result=0) + Encode2(themeId) + Encode4(mapId)
@@ -14,17 +59,44 @@ import bnbemu.server.Room
 // 兼容: CStage::OnStageStateSync (0x004F73B2) 退出当前舞台请求: Encode1(0)
 val SelectMapReq = PKTHandler { c ->
     if (readableBytes() >= 6) {
-        val themeId = Decode2
-        val mapId = Decode4
+        if (!bnbemu.server.Lobby.canHostModifyRoom(c)) {
+            skipBytes(readableBytes())
+            if (c.ch?.isActive == true) c send SelectMap(result = 0, themeId = Room.themeId, mapId = Room.mapId)
+            return@PKTHandler
+        }
+        val requestedTheme = Decode2
+        val requestedMap = Decode4
+        if (mapIdTable[requestedMap]?.allowedIn(Room.localGameMode) == false) {
+            c.send(SelectMap(themeId = Room.themeId, mapId = Room.mapId))
+            return@PKTHandler
+        }
+        val campaignEntry = if (Room.localGameMode == 14 &&
+            mapIdTable[requestedMap]?.name == "MonUnlimitedRandom") {
+            mapIdTable.entries.firstOrNull { it.value.name == "MonUnlimited01" }
+        } else null
+        val themeId = campaignEntry?.value?.themeId ?: requestedTheme
+        val mapId = campaignEntry?.key ?: requestedMap
         println("SelectMapReq -> themeId: $themeId, mapId: $mapId")
         Room.themeId = themeId
         Room.mapId = mapId
+        fitLocalMapNpcSeats(mapId)
         Room BC SelectMap(result = 0, themeId = themeId, mapId = mapId)
+        bnbemu.server.Lobby.broadcastRooms()
     } else if (readableBytes() >= 2) {
+        if (!bnbemu.server.Lobby.canHostModifyRoom(c)) {
+            skipBytes(readableBytes())
+            if (c.ch?.isActive == true) c send SelectMap(result = 0, themeId = Room.themeId, mapId = Room.mapId)
+            return@PKTHandler
+        }
         val map = Decode2
+        if (mapIdTable[map]?.allowedIn(Room.localGameMode) == false) {
+            c.send(SelectMap(themeId = Room.themeId, mapId = Room.mapId))
+            return@PKTHandler
+        }
         println("SelectMapReq (legacy 2B) -> mapId: $map")
         Room.mapId = map
         Room BC SelectMap(result = 0, themeId = 0, mapId = map)
+        bnbemu.server.Lobby.broadcastRooms()
     } else if (readableBytes() >= 1) {
         val stageState = Decode1
         if (stageState == 0) {

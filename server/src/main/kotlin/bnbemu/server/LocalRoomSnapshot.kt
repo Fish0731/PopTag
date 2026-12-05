@@ -6,6 +6,10 @@ import bnbemu.packet.room.SelectMap
 
 /** Restore the existing room after op155; never recreate its selected NPCs. */
 fun sendLocalRoomSnapshot(c: ClientSocket, includeInventory: Boolean = true) {
+    if (Lobby.isRoomActive && Lobby.uniqueHumanClientCount() > 1 && Lobby.isInRoom(c)) {
+        Lobby.sendPostMatchRoomSnapshot(c)
+        return
+    }
     val player = Room.slots.firstOrNull { it.user?.c === c }?.user
     c.send(SessionSimpleInfo(Room.localGameMode), UserSimpleInfoResult(),
         SessionInfoResult(c.users), Unk113(), PracticeRoomInfo(localBombStyle(player), player),
@@ -22,6 +26,9 @@ fun sendLocalRoomSnapshot(c: ClientSocket, includeInventory: Boolean = true) {
             if (slot.isAI) c.send(PracticeSlot103(index, true,
                 if (Room.localGameMode == 16) 0 else slot.AILevel,
                 if (Room.localGameMode == 16) slot.npcDifficulty else 1))
+            if (!slot.isAI && Room.localGameMode == 14 && (slot.state.toInt() and FLAG_READY) != 0) {
+                c.send(bnbemu.packet.room.SlotMeta(index, slot.meta.copyOf()))
+            }
         }
     }
     if (includeInventory) {

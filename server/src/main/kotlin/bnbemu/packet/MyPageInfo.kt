@@ -15,17 +15,8 @@ import bnbemu.netty.PKT
 //     Encode4: 0 (折扣/橫幅版本)
 //     Encode2(4) + string: 4B 會話字串 (f0ae35f3)
 //     Encode1: feature0x1a (0)
-//     Encode4: userCount (1)
-//     userCount × [
-//       Encode1: slotIndex (0)
-//       Encode4: 玩家 userId (7215)
-//       Encode2(4) + string: 4B 會話字串 (f0ae35f3)
-//     ]
-data class MyPageUser(
-    val slotIndex: Int = 0,
-    val userId: Int = CAPTURE_USER_ID,
-    val session: ByteArray = currentSessionToken()
-)
+//     CStockContainer::ReadPremiumDisplay (66FE1E): display count + entries.
+//     The old capture's (slot, product ID, icon suffix) was misread as a user list.
 
 fun MyPageInfo(
     hasProfile: Boolean = true,
@@ -34,7 +25,6 @@ fun MyPageInfo(
     bannerVersion: Int = 0,
     session: ByteArray = SESSION_STRING,
     feature0x1a: Int = 0,
-    users: List<MyPageUser> = listOf(MyPageUser())
 ) = PKT {
     Encode1(if (hasProfile) 1 else 0)
     if (hasProfile) {
@@ -44,12 +34,6 @@ fun MyPageInfo(
         Encode2(session.size)
         EncodeBuffer(session)
         Encode1(feature0x1a)
-        Encode4(users.size)
-        for (u in users) {
-            Encode1(u.slotIndex)
-            Encode4(u.userId)
-            Encode2(u.session.size)
-            EncodeBuffer(u.session)
-        }
+        encodePremiumDisplay()
     }
 }

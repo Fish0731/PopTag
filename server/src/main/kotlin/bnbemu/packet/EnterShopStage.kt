@@ -18,7 +18,7 @@ import bnbemu.netty.PKT
  *   7. Decode4(): rev2 (0)
  *   8. Decode4(): rev3 (0)
  *   9. DecodeStr(): msg ("")
- *   10. Decode4(): bonusCount (0)
+ *   10. CStockContainer::ReadPremiumDisplay: count + display-slot/product/icon entries.
  * - 阶段切换:
  *   - 校验当前目标阶段为 14 (0x0E):
  *     调用 CMainSystem::Instance().SetStage(14) (0x0068DC53),
@@ -37,5 +37,5 @@ fun EnterShopStage(
     Encode4(0)
     Encode4(0)
     EncodeStr("")
-    Encode4(0)
+    encodePremiumDisplay()
 }

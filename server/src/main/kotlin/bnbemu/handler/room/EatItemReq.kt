@@ -30,5 +30,9 @@ val EatItemReq = PKTHandler { c ->
     val arg2 = Decode4
     val arg3 = Decode4
     val extra = DecodeStr
+    // The native ground-item callback queues its row before its column.
+    // Keep the ordinary echo in wire order, but validate medicine in map order.
+    if (itemType == 138 && Room.onZombieMedicinePickup(c, slotId, x = gridY, y = gridX, sequence = itemSeq)) return@PKTHandler
+    Room.recordBattlePickup(c, slotId, itemSeq, itemType)
     Room BC EatItemResult(slotId, gridX, gridY, itemSeq, itemType)
 }

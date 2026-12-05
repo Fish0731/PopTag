@@ -5,6 +5,7 @@ import bnbemu.packet.room.ReviveBomber
 import bnbemu.packet.room.GameResult
 import bnbemu.packet.room.InitGameResult
 import bnbemu.server.Room
+import bnbemu.server.color
 import bnbemu.server.SlotMatchState
 import bnbemu.server.User
 import bnbemu.server.isAlive
@@ -31,8 +32,139 @@ import org.junit.jupiter.api.Test
  * 会打出 "XXX has been resurrected!"），只留给"复活币"道具用（Room.reviveBomber）。
  */
 class GameOverTest {
+    @Test fun kartFinalWireReportSettlesOnceAndOnlyTheFirstFinisherWins() {
+        val oldMode = Room.localGameMode
+        val oldMap = Room.mapId
+        try {
+            Room.localGameMode = 0
+            Room.mapId = bnbemu.handler.room.mapIdTable.entries.first { it.value.name == "Kart09" }.key
+            Room.slots.forEach { it.isAI = false; it.color = 0 }
+            Room.slots[1].user = User(cs, id = 2, name = "kart-finisher")
+            Room.startGame(Room.mapId)
+            fun report(slot: Int, laps: Int, checkpoint: Int) {
+                val body = Unpooled.buffer()
+                try {
+                    with(SendPacketBase(body, 3)) {
+                        Encode1(slot); Encode1(laps); Encode1(checkpoint)
+                    }
+                    with(bnbemu.handler.room.KartLapReq) { body.handle(cs) }
+                } finally { body.release() }
+            }
+            for (step in 1..11) {
+                report(0, step / 4, step % 4 + 1)
+                report(1, step / 4, step % 4 + 1)
+            }
+            Thread.sleep(60)
+            assertFalse(drain().any { opcodeOf(it) == 150 }, "No settlement before the final lap report")
+            report(1, 3, 0)
+            report(0, 3, 0)
+            val packets = collectSent()
+            assertEquals(1, packets.count { opcodeOf(it) == 169 })
+            val result = encode(packets.single { opcodeOf(it) == 150 })
+            try {
+                result.skipBytes(11)
+                assertEquals(1, result.Decode1); result.skipBytes(4)
+                assertEquals(2, result.Decode1, "Same-color player loses if they finish later")
+                result.skipBytes(58)
+                assertEquals(1, result.Decode1); result.skipBytes(4)
+                assertEquals(0, result.Decode1, "Player 2 finished first")
+            } finally { result.release() }
+        } finally {
+            Room.localGameMode = oldMode
+            Room.mapId = oldMap
+        }
+    }
 
-    @Test fun aiBattleTimeoutStartsAfterReadySettlesOnceAndKeepsPracticeUntimed() {
+    @Test fun battleNpcLootUsesTheReportedDeathCellAndNeverThePickupCell() {
+        val oldMode = Room.localGameMode
+        val oldMap = Room.mapId
+        try {
+            Room.localGameMode = 16
+            val map = bnbemu.handler.room.mapIdTable.entries.first {
+                bnbemu.server.LocalMapBounds.forBoard(it.value.name)?.contains(5, 6) == true
+            }
+            Room.mapId = map.key
+            Room.startGame(map.key)
+            ch.outboundMessages().clear()
+            Room.recordBattlePickup(cs, 4, 30, 2)
+            val body = Unpooled.buffer()
+            try {
+                with(SendPacketBase(body, 3)) { Encode2(4); Encode2(5); Encode2(5); Encode2(6) }
+                with(bnbemu.handler.room.BoxItemSpawnReport) { body.handle(cs) }
+            } finally { body.release() }
+            val dropped = encode(drain().single { opcodeOf(it) == 183 })
+            try {
+                assertEquals(600, dropped.Decode2)
+                assertEquals(2, dropped.Decode1)
+                assertEquals(5, dropped.Decode1)
+                assertEquals(6, dropped.Decode1)
+            } finally { dropped.release() }
+            Room.onBomberDie(4, 5, 6)
+            assertEquals(1, drain().count { opcodeOf(it) == 183 })
+        } finally { Room.localGameMode = oldMode; Room.mapId = oldMap }
+    }
+
+    @Test fun aiDeathReportRequiresTheBattleControllerConnection() {
+        val oldMode = Room.localGameMode
+        try {
+            Room.localGameMode = 16
+            Room.slots.forEachIndexed { index, slot -> slot.isAI = index == 4 }
+            Room.startGame()
+            fun report(client: ClientSocket, slot: Int) {
+                val body = Unpooled.buffer()
+                try {
+                    with(SendPacketBase(body, 3)) { Encode2(slot); Encode2(5) }
+                    with(bnbemu.handler.room.BoxItemSpawnReport) { body.handle(client) }
+                } finally { body.release() }
+            }
+            val outsider = ClientSocket()
+            report(outsider, 4)
+            report(outsider, 0)
+            assertTrue(Room.slots[4].isAlive)
+            assertTrue(Room.slots[0].isAlive)
+            report(cs, 4)
+            assertEquals(SlotMatchState.DEAD, Room.slots[4].matchState)
+        } finally { Room.localGameMode = oldMode }
+    }
+
+    @Test fun battleSimultaneousWipeDrawsInEitherReportOrder() {
+        val oldMode = Room.localGameMode
+        try {
+            Room.localGameMode = 16
+            Room.slots.forEachIndexed { index, slot -> slot.isAI = index == 4 }
+            for (order in listOf(listOf(0, 4), listOf(4, 0))) {
+                Room.startGame()
+                ch.outboundMessages().clear()
+                order.forEach(Room::onBomberDie)
+                // A late last-team report must not override deaths from the same blast.
+                Room.onLastTeamStanding(order.last())
+                val sent = collectSent()
+                assertEquals(255, winnerTeamOf(sent), "Both sides wiped, death order=$order")
+                assertEquals(1, sent.count { opcodeOf(it) == 150 })
+                val result = encode(sent.single { opcodeOf(it) == 150 })
+                try {
+                    result.skipBytes(11)
+                    assertEquals(1, result.Decode1)
+                    result.Decode4
+                    assertEquals(1, result.Decode1, "Human row must use the draw glyph")
+                } finally { result.release() }
+            }
+        } finally { Room.localGameMode = oldMode }
+    }
+
+    @Test fun battleHumanWipeLosesWhileNpcSurvives() {
+        val oldMode = Room.localGameMode
+        try {
+            Room.localGameMode = 16
+            Room.slots.forEachIndexed { index, slot -> slot.isAI = index == 4 }
+            Room.startGame()
+            ch.outboundMessages().clear()
+            Room.onBomberDie(0)
+            assertEquals(1, winnerTeamOf(collectSent()), "Surviving NPC is the winner")
+        } finally { Room.localGameMode = oldMode }
+    }
+
+    @Test fun battleClockProducesOneDrawAndKeepsPracticeUntimed() {
         val oldMode = Room.localGameMode
         val oldLimit = Room.aiBattleTimeLimitMs
         try {
@@ -52,16 +184,28 @@ class GameOverTest {
             val body = encode(packets.single { opcodeOf(it) == 150 })
             try {
                 assertEquals(1, body.Decode1, "Preserve the normal battle result document type")
-                assertEquals(1, body.Decode1, "Opponent wins when the challenge expires")
+                assertEquals(255, body.Decode1, "There is no winning team when the clock expires")
                 body.skipBytes(9)
                 assertEquals(1, body.Decode1)
                 body.Decode4
-                assertEquals(2, body.Decode1, "Timeout must use the verified loss enum")
+                assertEquals(1, body.Decode1, "Timeout must use the native draw enum")
             } finally { body.release() }
-            assertEquals(bnbemu.server.LocalEconomy.walletLimit,user.lucci)
+            assertEquals(bnbemu.server.LocalEconomy.startingGold + 100_000,user.lucci)
             assertEquals(25000,bnbemu.server.LocalShop.store.account(user.accountKey).totalExperience)
             repeat(30) { Room.checkAiBattleTimeout(Long.MAX_VALUE) }
-            assertEquals(bnbemu.server.LocalEconomy.walletLimit,bnbemu.server.LocalShop.store.account(user.accountKey).lucci)
+            assertEquals(bnbemu.server.LocalEconomy.startingGold + 100_000,bnbemu.server.LocalShop.store.account(user.accountKey).lucci)
+            ch.outboundMessages().clear()
+            Room.localGameMode = 0
+            Room.startGame()
+            Room.onBoardReady()
+            Room.checkAiBattleTimeout(Long.MAX_VALUE)
+            val pvp = encode(collectSent().single { opcodeOf(it) == 150 })
+            try {
+                pvp.skipBytes(1)
+                assertEquals(255, pvp.Decode1)
+                pvp.skipBytes(14)
+                assertEquals(1, pvp.Decode1)
+            } finally { pvp.release() }
             ch.outboundMessages().clear()
             Room.localGameMode = 15
             Room.startGame()
@@ -70,6 +214,22 @@ class GameOverTest {
             Room.checkMonsterTimeout(Long.MAX_VALUE)
             assertFalse(Room.gameOverSent, "Practice must stay untimed")
         } finally { Room.localGameMode = oldMode; Room.aiBattleTimeLimitMs = oldLimit }
+    }
+
+    @Test fun dartHitAcceleratesTheMatchingBombInBattle() {
+        val oldMode = Room.localGameMode
+        try {
+            Room.localGameMode = 16
+            Room.startGame()
+            Room.addBomb(1, 6, 10, bombId = 20, broadcastInitialState = false)
+            val until = System.nanoTime() + 1_000_000_000L
+            while (Room.getBomb(20) == null && System.nanoTime() < until) Thread.sleep(2)
+            val bomb = requireNotNull(Room.getBomb(20))
+            val originalExpiry = bomb.expireAt
+            ch.writeInbound(Unpooled.wrappedBuffer("A5 05 A5 7D 5C 50 A5 59".toBA()))
+            while (bomb.expireAt == originalExpiry && System.nanoTime() < until) Thread.sleep(2)
+            assertTrue(bomb.expireAt < originalExpiry, "Captured C108 should shorten the fuse")
+        } finally { Room.localGameMode = oldMode }
     }
 
     @Test fun realBattleSettlementCreditsOnlyOnceAndUsesPersistedRewardsInResultPacket() {
@@ -89,18 +249,26 @@ class GameOverTest {
                 body.Decode4; body.Decode1; repeat(3) { body.Decode1 }
                 assertEquals(50000, body.Decode4)
                 assertEquals(0, body.Decode1)
-                assertEquals(100000, body.Decode4)
+                assertEquals(200000, body.Decode4)
             } finally { body.release() }
-            assertEquals(105000,user.lucci)
+            assertEquals(205000,user.lucci)
             assertEquals(44,user.level);assertEquals(550,user.exp)
             repeat(30) { Room.onLastTeamStanding(0) }
-            assertEquals(105000,bnbemu.server.LocalShop.store.account(user.accountKey).lucci)
+            assertEquals(205000,bnbemu.server.LocalShop.store.account(user.accountKey).lucci)
             ch.outboundMessages().clear()
             Room.startGame()
             Room.onLastTeamStanding(1)
-            collectSent()
+            val loss = encode(collectSent().single { opcodeOf(it) == 150 })
+            try {
+                loss.skipBytes(11)
+                assertEquals(1, loss.Decode1)
+                loss.Decode4; loss.Decode1; repeat(3) { loss.Decode1 }
+                assertEquals(25000, loss.Decode4)
+                assertEquals(0, loss.Decode1)
+                assertEquals(100000, loss.Decode4)
+            } finally { loss.release() }
             val after = bnbemu.server.LocalShop.store.account(user.accountKey)
-            assertEquals(155000,after.lucci)
+            assertEquals(305000,after.lucci)
             assertEquals(75000,after.totalExperience)
         } finally { Room.localGameMode = oldMode }
     }
@@ -759,9 +927,9 @@ class GameOverTest {
             .bufferedReader().use { it.readLines() }.filter { it.isNotBlank() && !it.startsWith("#") }
             .associate { val parts = it.split('\t'); parts[1] to parts[0].toInt() }
         assertEquals(33, nativeIds.getValue("Cemetery21"))
-        assertEquals(86, nativeIds.getValue("MonPen20"))
+        assertEquals(104, nativeIds.getValue("MonPen20"))
         val stages = bnbemu.server.LocalMonsterStages.stages
-        assertEquals(123, stages.size)
+        assertEquals(133, stages.size)
         for (name in stages.keys) {
             val packet = encode(bnbemu.packet.room.MonsterNextBoard(name, 123))
             try {
@@ -770,6 +938,36 @@ class GameOverTest {
                 assertEquals(0, packet.Decode2); assertEquals(0, packet.Decode1)
                 assertEquals(0, packet.readableBytes())
             } finally { packet.release() }
+        }
+    }
+
+    @Test fun tenBossRebuildsTheSceneBeforeStartingItsSecondBoard() {
+        val oldMode = Room.localGameMode
+        val oldMap = Room.mapId
+        try {
+            Room.localGameMode = 14
+            Room.slots.forEach { it.isAI = false }
+            val first = bnbemu.handler.room.mapIdTable.entries.single { it.value.name == "MonUnlimited01" }
+            Room.mapId = first.key
+            Room.startGame(first.key)
+            Room.onBoardReady()
+            drain()
+            Room.onMonsterDamage(0, 20, 0)
+            Room.onMonsterFinish(0, 0)
+            val ops = mutableListOf<Int>()
+            val deadline = System.nanoTime() + 8_000_000_000L
+            while (136 !in ops && System.nanoTime() < deadline) {
+                ops += drain().map(::opcodeOf)
+                Thread.sleep(10)
+            }
+            assertTrue(150 in ops, "Show the stage-clear result first")
+            assertTrue(155 in ops, "Destroy the old game stage before loading")
+            assertTrue(112 in ops && 136 in ops, "Use the normal room start handshake")
+            assertTrue(ops.indexOf(150) < ops.indexOf(155) && ops.indexOf(155) < ops.indexOf(112), ops.toString())
+            assertEquals(first.key, Room.mapId, "A new run from the room must still start from board one")
+        } finally {
+            Room.mapId = oldMap
+            Room.localGameMode = oldMode
         }
     }
 

@@ -5,6 +5,7 @@ import bnbemu.netty.SendPacketBase
 const val FLAG_CLOSED = 0x1
 const val FLAG_CHIEF = 0x2
 const val FLAG_READY = 0x4
+const val RANDOM_BOMBER = 13
 
 /**
  * 槽位在本局内的生命状态。
@@ -18,7 +19,10 @@ enum class SlotMatchState {
     ALIVE,
 
     /** 参战且已阵亡（阵亡已上报；同一槽位后续的重复上报忽略） */
-    DEAD
+    DEAD,
+
+    /** A teammate has used Angel Summon. Movement resumes after its native animation. */
+    REVIVING
 }
 
 class Slot(
@@ -32,8 +36,11 @@ class Slot(
     // 本局生命状态：开局由 Room.resetMatchState 按"座位上有人"重置，
     // C→S op 154 action=5 时 ALIVE -> DEAD。它同时是阵亡上报的去重位与胜负判定依据。
     // 默认 OUT_OF_MATCH：没进过任何一局的槽位不参战。
-    var matchState: SlotMatchState = SlotMatchState.OUT_OF_MATCH
-)
+    var matchState: SlotMatchState = SlotMatchState.OUT_OF_MATCH,
+    var suspendedForMapCapacity: Boolean = false
+) {
+    internal var monsterDeathOrder = 0L
+}
 
 var Slot.state: Number
     get() = meta[0]
