@@ -72,7 +72,7 @@ object LocalChineseNames {
         "space" to "太空", "Aqua" to "水族馆", "BlackLucy" to "黑露西",
         "Clover" to "三叶草", "DarkCastle" to "黑暗城堡", "Hamster" to "仓鼠农场",
         "LovelyRoom" to "温馨小屋", "MonCity" to "怪物都市", "Popcade" to "泡泡街机",
-        "Zombie" to "僵尸危机", "SandboxHidden" to "沙盒隐藏",
+        "Zombie" to "僵尸危机", "Kart" to "赛车", "SandboxHidden" to "沙盒隐藏",
         "GM1_MonGolem" to "GM·石巨人", "S01_MonSeal" to "海豹·一",
         "S02_MonSeal" to "海豹·二", "T01_MonTurtle" to "海龟·一",
         "T02_MonTurtle" to "海龟·二", "R01_MonRobot" to "机器人·一",
@@ -93,6 +93,8 @@ object LocalChineseNames {
     }
 
     fun map(record: FxdynRecord): String {
+        // The national map table itself names this campaign in English.
+        if (record.group == "MonUnlimited") return record.display
         officialMapNames[record.name]?.let { return it }
         if (record.name == "HotRandom") return "热门随机"
         val group = mapGroups[record.group] ?: error("Untranslated map group ${record.group}")

@@ -187,7 +187,7 @@ class GameStartMapInfoTest {
     @Test
     fun testLoadMapIdTable() {
         val decoded = loadMapIdTable()
-        assertEquals(bnbemu.data.FxdynMapInfo.records.count { it.flag == 0 } + 98, decoded.size)
+        assertEquals(bnbemu.data.FxdynMapInfo.records.count { it.flag == 0 } + 136, decoded.size)
         assertTrue(decoded.values.none { it.name.startsWith("MonGolem") },
             "Map names without client resources must not be advertised")
         assertEquals(28, decoded.values.count { it.name.startsWith("MonSeal") })
@@ -244,6 +244,46 @@ class GameStartMapInfoTest {
         val mapId = encBuf.Decode4
         assertEquals(176, mapId)
         assertEquals("Cemetery04", mapName)
+    }
+
+    @Test
+    fun startsUnlimitedCampaignUsingTheRoomSelection() {
+        val first = mapIdTable.entries.single { it.value.name == "MonUnlimited01" }
+        val random = mapIdTable.entries.single { it.value.name == "MonUnlimitedRandom" }
+        val client = ClientSocket()
+        val channel = EmbeddedChannel(client)
+        val request = Unpooled.buffer()
+        val encoded = Unpooled.buffer()
+        try {
+            Room.reset()
+            Room.localGameMode = 14
+            Room.mapId = first.key
+            Room.themeId = first.value.themeId
+            val packet = SendPacketBase(request, 3)
+            packet.Encode4(0) // The chooser fell back to the generic random ID.
+            packet.Encode2(0)
+            packet.Encode1(0)
+            packet.Encode4(random.key)
+            packet.Encode1(0)
+            packet.Encode1(1)
+            packet.Encode4(0)
+
+            with(StartGameReq) { request.handle(client) }
+
+            channel.readOutbound<PKT>() // PracticeAiLevel
+            val map = channel.readOutbound<PKT>()
+            assertNotNull(map)
+            map.encode(SendPacketBase(encoded, 3))
+            encoded.Decode4 // seed
+            assertEquals(first.value.themeId, encoded.Decode2)
+            assertEquals("MonUnlimited01", encoded.DecodeCipherStr)
+            assertEquals(first.key, encoded.Decode4)
+        } finally {
+            request.release()
+            encoded.release()
+            Room.reset()
+            channel.finishAndReleaseAll()
+        }
     }
 
     @Test

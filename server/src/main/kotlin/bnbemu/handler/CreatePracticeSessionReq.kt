@@ -13,6 +13,7 @@ import bnbemu.packet.PracticeSlot114
 import bnbemu.packet.PracticeSlotReady
 import bnbemu.packet.PracticeUserInventory
 import bnbemu.packet.PracticeUnk423
+import bnbemu.packet.RoomEntry
 import bnbemu.packet.RoomList
 import bnbemu.packet.SessionInfoResult
 import bnbemu.packet.SessionSimpleInfo
@@ -34,23 +35,19 @@ import bnbemu.server.*
 // 玩家注册进 Room slot 0 (leader), 其余 7 槽设为 AI, 以便 AI 自动行动广播 (Room.BC) 能送达。
 // server = C???::OnCreatePracticeSession (原始名称未知, 绑定见 EN_18_recv.yaml)
 val CreatePracticeSessionReq = PKTHandler { c ->
+    if (!Lobby.canCreateRoom(c)) {
+        skipBytes(readableBytes())
+        if (c.ch?.isActive == true) {
+            c.send(bnbemu.packet.CreateSessionResult(1), Lobby.roomListPacket())
+        }
+        return@PKTHandler
+    }
     val request = decodeLocalRoomRequest() ?: return@PKTHandler
     if(request.characters.size != c.users.size.coerceAtMost(2)) return@PKTHandler
     // A new room must also stop the previous match and clear its running flag.
     Room.reset()
     Room.localGameMode = request.gameMode
-    // Each mode starts on an appropriate concrete map, not the captured room's
-    // unrelated map index (and never a random-map pseudo entry).
-    val initialName = when (request.gameMode) {
-        14 -> "MonPen01"
-        15 -> "Patrit14" // 海盗 14 is the user's preferred training default.
-        else -> "Cemetery04"
-    }
-    bnbemu.data.FxdynMapInfo.records.filter { it.flag == 0 }.withIndex()
-        .firstOrNull { it.value.name == initialName }?.let {
-            Room.mapId = it.index
-            Room.themeId = it.value.sortOrder
-        }
+    initializeLocalRoomMap(request.gameMode)
     println("[LocalBattleMode] kind=${request.kind} mode=${request.gameMode} chars=${request.characters} option=${request.option} extra=${request.extra} raw=${request.rawHex}")
 
     // 玩家 (op 7 已把 c.users[0] 填好) 放 slot 0, 其余 7 槽为 AI
@@ -84,7 +81,7 @@ val CreatePracticeSessionReq = PKTHandler { c ->
     }
 
     c.send(
-        RoomList(emptyList()),
+        RoomList(listOf(RoomEntry.local())),
         SessionSimpleInfo(gameMode = request.gameMode),
         UserSimpleInfoResult(), SessionInfoResult(c.users),
         Unk113(),
@@ -113,5 +110,5 @@ val CreatePracticeSessionReq = PKTHandler { c ->
     bnbemu.server.needleStockPackets(c.users.size).forEach { c send it }   // 先建持有物, op198 热键穿戴的前置
     c.send(localUserInventory(player, practice = true))
     if (request.gameMode == 16) c send bnbemu.packet.NpcAvailability()
-    c.send(PracticeUnk423())
+    Lobby.handlePracticeRoomCreated(c, PracticeUnk423())
 }

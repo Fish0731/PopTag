@@ -85,7 +85,10 @@ class ShopTest {
         assertEquals(0, rev2)
         assertEquals(0, rev3)
         assertEquals("", msg)
-        assertEquals(0, bonusCount)
+        assertEquals(1, bonusCount)
+        assertEquals(5, inBuf.Decode1)
+        assertEquals(bnbemu.packet.ShopCatalog.DEFAULT_ITEMS.single { it.itemId == 10023 }.prodId, inBuf.Decode4)
+        assertEquals("AdvMotionBlurPremium", inBuf.DecodeCipherStr)
         assertEquals(0, inBuf.readableBytes())
     }
 

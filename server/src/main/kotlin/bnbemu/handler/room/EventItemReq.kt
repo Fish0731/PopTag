@@ -19,7 +19,7 @@ val EventItemReq = PKTHandler { c ->
     val param = Decode4
 
     if (slotId == 0xFF && action == 0 && param == -1 && c.users.any { it.id == token }) {
-        Room.onBoardReady()
+        Room.onBoardReady(c)
     }
     Room.onEventItem(slotId, token, action, param)
 }

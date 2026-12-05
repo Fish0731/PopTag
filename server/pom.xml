@@ -94,6 +94,7 @@
                     </execution>
                 </executions>
                 <configuration>
+                    <useDaemon>false</useDaemon>
                     <jvmTarget>${java.version}</jvmTarget>
                     <args>
                         <arg>-Xcontext-parameters</arg>

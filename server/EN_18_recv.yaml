@@ -41,8 +41,9 @@ HostAskBanPlayerReq: 104
 RespondToBanPlayerReq: 105
 SetBomberEventReq: 106
 MapScriptBombReq: 133
+BattleAirplaneReq: 132
 BombKickThrowReq: 107
-PlayEmotionReq: 108
+DartHitReq: 108
 PushMovableBoxReq: 109
 AILevelChangeReq: 88
 #TeamChat: 111
@@ -50,6 +51,7 @@ BombIgniteReq: 140
 MonsterDropItemReq: 141
 SetBombTimerReq: 142
 EatItemReq: 110
+KartLapReq: 129
 EatObstacleReq: 111
 BomberActionReq: 112
 SetEffectReq: 147
@@ -65,8 +67,8 @@ NpcEventReq: 156
 MonsterDestroyReq: 137
 CreateObjReq: 158
 DestroyObjReq: 159
-EatBulaReq: 160
-TakeHouseReq: 161
+WriggleControlReq: 160
+WriggleActorReq: 161
 ShobuariReq: 162
 NotifyUDPLossReq: 185
 UserInventoryReq: 209
@@ -130,3 +132,15 @@ MonsterCreateReq: 136
 
 MonsterAttackReq: 117
 MonsterBoardLoadedReq: 131
+
+JoinRoomReq: 76
+QuickPlayReq: 77
+ReadyReq: 84
+WhisperReq: 22
+KickPlayerReq: 90
+UseDrillReq: 124
+
+LocalSupplyUseReq: 431
+
+DiscardItemReq: 269
+ZombieReq: 165

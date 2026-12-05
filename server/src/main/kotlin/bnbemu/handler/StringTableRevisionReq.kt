@@ -30,6 +30,6 @@ val StringTableRevisionReq = PKTHandler { c ->
     c.send(
         ChannelsExtraInfo(),
         ChannelsState(),
-        ChannelsNotice("test"),
+        ChannelsNotice(noticeTitle = "欢迎来到泡泡堂！", messages = listOf(bnbemu.packet.NoticeMessage(text = "欢迎来到泡泡堂！"))),
     )
 }

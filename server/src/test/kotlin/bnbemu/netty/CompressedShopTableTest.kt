@@ -31,7 +31,9 @@ class CompressedShopTableTest {
             assertEquals(0,inflater.remaining)
         } finally { inflater.end() }
         assertArrayEquals(original.copyOfRange(6,original.size),result)
-        assertTrue(encoded.size < 60_000, "Actual table must fit a small frame for this diagnostic")
+        // Six header bytes, a two-byte opcode, a four-byte blob length and a checksum.
+        val frameSize = encoded.size + 13
+        assertTrue(frameSize <= 0xFFFF, "Compressed shop table must fit within a 64 KiB frame: $frameSize")
     }
     @Test fun expandedDefinitionsPreserveEveryByte() = verify(ItemDef.buildBlock(ItemDef.DEFAULT_ITEMS))
     @Test fun expandedCatalogPreservesEveryByteAndUsesWireChecksum() {

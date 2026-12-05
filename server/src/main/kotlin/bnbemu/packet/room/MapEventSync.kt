@@ -22,7 +22,9 @@ import bnbemu.netty.PKT
 //   - eventId : 事件 id; 抓包恒 1
 //   - timeMs  : 事件时钟 = 对局已进行的毫秒数 (13 样本 401/801/1201/1601/2002/.../5203)
 //   - count   : 条目数, 处理器用 0x0055EAAD 校验不超过地图容量; 抓包恒 1
-//   - 条目    : 抓包 13 样本恒为 (0, 0, 0, 秒计数), 末字节每秒 +1
+//   - 条目    : E1 itemType + E2 dynamicSequence + E1 row + E1 column.
+//              55026A / 55A06B..55A0B6 confirm point+4 then point+0;
+//              472794..4727CF pass type/sequence and landing cell to 55C96F.
 //
 // ⚠️ 命名订正: 旧名 ItemThrow / "AI 道具抛掷" 是错的。客户端 AI 完全在本地运行
 //    (CAIPlayer / CAIGoal* 系列, 如 .?AVCAIGoalBomb@@), 与本包无关; 对局推进也不需要
@@ -49,7 +51,8 @@ fun MapEventSync(
     }
 }
 
-// 条目字段语义尚未钉死: 抓包 13 样本恒为 (a=0, b=0, c=0, d=秒计数)。
+// Kept a/b/c/d constructor names for capture replay compatibility:
+// a=itemType, b=dynamicSequence, c=row, d=column. No per-second counter.
 class MapEventEntry(
     val a: Int = 0,
     val b: Int = 0,

@@ -61,6 +61,7 @@ val MonsterCreateReq = PKTHandler { c ->
     val type = Decode2
     val parameters = ByteArray(24)
     readBytes(parameters)
+    if (Room.onWriggleCreate(c, type, parameters)) return@PKTHandler
     val controller = Room.slots.indexOfFirst { it.user?.c === c }
     Room.onMonsterCreate(type, parameters, controller)
 }
