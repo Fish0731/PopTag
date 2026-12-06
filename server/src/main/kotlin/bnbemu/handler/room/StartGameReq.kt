@@ -78,6 +78,10 @@ val StartGameReq = PKTHandler { c ->
 
     if (request.mapId != Room.mapId || request.themeId != Room.themeId) {
         println("mapId or themeId mismatch")
+        if (request.mapId in mapIdTable) {
+            Room.mapId = request.mapId
+            Room.themeId = request.themeId
+        }
     }
 
     launchLocalMatch(c, request.mapId, request.themeId)
@@ -122,7 +126,10 @@ fun launchLocalMatch(c: bnbemu.netty.ClientSocket, mapId: Int, themeId: Int, rep
     fitLocalMapNpcSeats(mapId)
     val activeSlots = Room.slots.indices.filter { i -> Room.slots[i].user != null || Room.slots[i].isAI }
         .ifEmpty { (0 until limit).toList() }
-    if (activeSlots.size > limit) return
+    if (activeSlots.size > limit) {
+        c.send(StartGameResult(3))
+        return
+    }
     println("StartGame. activeSlots=$activeSlots (AI=${activeSlots.count { Room.slots[it].isAI }})")
 
     if (replenish) c.users.firstOrNull()?.let { user ->

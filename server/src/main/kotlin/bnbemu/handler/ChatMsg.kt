@@ -7,7 +7,7 @@ import bnbemu.packet.ChatShow
 import bnbemu.server.Lobby
 
 val ChatMsg = PKTHandler { c ->
-    if (readableBytes() < 4) return@PKTHandler
+    if (c.users.isEmpty() || readableBytes() < 4) return@PKTHandler
     val chatType = Decode1
     Decode1
     val len = Decode2

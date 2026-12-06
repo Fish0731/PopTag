@@ -414,6 +414,8 @@ static void Reposition(void) {
         width=logical_width*scale/10000; height=logical_height*scale/10000;
         point.x=(w-width)/2; point.y=(h-height)/2;
     }
+    if(width<1) width=1;
+    if(height<1) height=1;
     if(context!=1) SetWindowPos(panel,HWND_TOP,point.x,point.y,width,height,SWP_NOACTIVATE);
 }
 static void DestroyPanel(void);
@@ -556,6 +558,7 @@ static LRESULT CALLBACK PanelProc(HWND window,UINT message,WPARAM wp,LPARAM lp) 
         ScrollTo(first_row-(GET_WHEEL_DELTA_WPARAM(wp)>0 ? 1 : -1));
         return 0;
     case WM_LBUTTONDOWN:
+        if(width<=0 || height<=0) return 0;
         x=GET_X_LPARAM(lp)*logical_width/width; y=GET_Y_LPARAM(lp)*logical_height/height;
         if(context!=1 && y>=508 && y<542) {
             if(x>=177 && x<287) CloseChooser(TRUE);
@@ -582,6 +585,7 @@ static LRESULT CALLBACK PanelProc(HWND window,UINT message,WPARAM wp,LPARAM lp) 
         }
         return 0;
     case WM_RBUTTONDOWN:
+        if(width<=0 || height<=0) return 0;
         x=GET_X_LPARAM(lp)*logical_width/width; y=GET_Y_LPARAM(lp)*logical_height/height;
         {
             int index=Hit(x,y);
@@ -615,6 +619,7 @@ static LRESULT CALLBACK PanelProc(HWND window,UINT message,WPARAM wp,LPARAM lp) 
         if(GetCapture()==window || (context==1 && GetCapture()==owner)) ReleaseCapture();
         return 0;
     case WM_MOUSEMOVE:
+        if(width<=0 || height<=0) return 0;
         x=GET_X_LPARAM(lp)*logical_width/width; y=GET_Y_LPARAM(lp)*logical_height/height;
         if(drag_offset>=0 && (wp&MK_LBUTTON)) {
             int travel=GridHeight()-28-ThumbHeight();

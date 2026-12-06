@@ -38,7 +38,8 @@ val OpenCloseSlotReq = PKTHandler { c ->
         // CSlotStage sends C89 and sets stage+0x2f64=2 (native 4F68D7).
         // Only S106 clears that wait at 4EFD1C..4EFD27, including no-op requests.
         // Never drop a valid seat request, or select-map/start remain disabled.
-        if (existing.user != null || slotIdx == 0 || slotIdx == bnbemu.server.Lobby.hostSlot) {
+        val protectedHostSlot = if (bnbemu.server.Lobby.isRoomActive) bnbemu.server.Lobby.hostSlot else 0
+        if (existing.user != null || slotIdx == protectedHostSlot) {
             c.send(PracticeSlotReady(slotIdx, if (existing.state.toInt() and FLAG_CLOSED != 0) 1 else 0))
             return@PKTHandler
         }

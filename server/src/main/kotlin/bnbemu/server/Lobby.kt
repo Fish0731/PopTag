@@ -183,7 +183,7 @@ object Lobby {
         return Room.slots.indexOfFirst { !it.isAI && it.user?.c === c }
     }
 
-    private fun slotsOf(c: ClientSocket?): List<Int> {
+    internal fun slotsOf(c: ClientSocket?): List<Int> {
         if (c == null) return emptyList()
         return Room.slots.indices.filter { i -> !Room.slots[i].isAI && Room.slots[i].user?.c === c }
     }
@@ -296,13 +296,19 @@ object Lobby {
         this.gameType = gameType
         inGameFlag = false
 
-        val u = host.users[0]
-        Room.slots[0].apply {
-            user = u
-            isAI = false
-            state = FLAG_CHIEF or 2
-            bomber = u.selectedBomber
-            color = 0
+        val hostUsers = host.users.take(2)
+        hostUsers.forEachIndexed { idx, u ->
+            Room.slots[idx].apply {
+                user = u
+                isAI = false
+                state = when {
+                    idx == 0 -> FLAG_CHIEF or 2
+                    gameType == 14 -> FLAG_READY
+                    else -> 0
+                }
+                bomber = u.selectedBomber
+                color = if (idx == 0 || gameType == 14 || gameType == 16) 0 else idx
+            }
         }
 
         host.send(CreateSessionResult(0))
@@ -324,29 +330,36 @@ object Lobby {
         if (isInRoom(c)) return
 
         val slots = Room.slots
+        val joiningUsers = c.users.take(2)
         val seatLimit = bnbemu.handler.room.localMapSeatLimit(Room.mapId)
-        if (slots.count { it.user != null || it.isAI } >= seatLimit) {
+        if (slots.count { it.user != null || it.isAI } + joiningUsers.size > seatLimit) {
             c.send(JoinRoomResult(JOIN_REJECTED, 0, 0, 0))
             return
         }
-        val freeIdx = slots.indexOfFirst { s ->
+        val freeIndices = slots.indices.filter { i ->
+            val s = slots[i]
             s.user == null && !s.isAI && (s.state.toInt() and FLAG_CLOSED) == 0
-        }
-        if (freeIdx < 0) {
+        }.take(joiningUsers.size)
+        if (freeIndices.size < joiningUsers.size) {
             c.send(JoinRoomResult(JOIN_REJECTED, 0, 0, 0))
             return
         }
 
-        val u = c.users[0]
-        val target = slots[freeIdx]
-        // In co-op modes (Monster 14 / AI-Battle 16), align guest default team color with host (0)
-        // so Room.settleEconomy awards victory rewards to all cooperating teammates.
-        val defaultColor = if (gameType == 14 || gameType == 16) 0 else freeIdx
-        target.user = u
-        target.isAI = false
-        target.state = 0
-        target.bomber = u.selectedBomber
-        target.color = defaultColor
+        val assignedSlots = ArrayList<Triple<Int, User, Int>>(joiningUsers.size)
+        joiningUsers.forEachIndexed { userPos, u ->
+            val freeIdx = freeIndices[userPos]
+            val target = slots[freeIdx]
+            // In co-op modes (Monster 14 / AI-Battle 16), align guest default team color with host (0)
+            // so Room.settleEconomy awards victory rewards to all cooperating teammates.
+            val defaultColor = if (gameType == 14 || gameType == 16) 0 else freeIdx
+            target.user = u
+            target.isAI = false
+            target.state = 0
+            target.bomber = u.selectedBomber
+            target.color = defaultColor
+            assignedSlots.add(Triple(freeIdx, u, defaultColor))
+        }
+        val assignedSet = freeIndices.toSet()
 
         c.send(JoinRoomResult(0, ROOM_NO, ROOM_KEY, gameType))
         c.send(SessionInfoResult(c.users), Unk113())
@@ -373,21 +386,29 @@ object Lobby {
                 SlotBomber(i, bomber),
             )
             if (s.isAI) {
-                c.send(PracticeSlot103(i, true, hostSlot, s.AILevel))
+                if (gameType == 16) {
+                    c.send(PracticeSlot103(i, true, 0, s.npcDifficulty))
+                } else {
+                    c.send(PracticeSlot103(i, true, hostSlot, s.AILevel))
+                }
             } else if (s.user != null) {
                 c.send(SlotMeta(i, s.meta.copyOf()))
             }
         }
 
+        val notified = HashSet<ClientSocket>()
         for (i in slots.indices) {
             val su = slots[i].user
-            if (i != freeIdx && su != null && !slots[i].isAI && su.c.ch?.isActive == true) {
-                su.c.send(
-                    MpPackets.SlotPlayerInfo(freeIdx, u, target.meta, true),
-                    SelectColor(freeIdx, defaultColor, false, 0, 0, 0),
-                    SlotBomber(freeIdx, u.selectedBomber),
-                    SlotMeta(freeIdx, target.meta.copyOf()),
-                )
+            if (i !in assignedSet && su != null && !slots[i].isAI && su.c !== c && su.c.ch?.isActive == true && notified.add(su.c)) {
+                for ((slotIdx, joiningUser, defaultColor) in assignedSlots) {
+                    val target = slots[slotIdx]
+                    su.c.send(
+                        MpPackets.SlotPlayerInfo(slotIdx, joiningUser, target.meta, true),
+                        SelectColor(slotIdx, defaultColor, false, 0, 0, 0),
+                        SlotBomber(slotIdx, joiningUser.selectedBomber),
+                        SlotMeta(slotIdx, target.meta.copyOf()),
+                    )
+                }
             }
         }
         broadcastRooms()
@@ -442,7 +463,7 @@ object Lobby {
             monsterLoadedClients.remove(c)
             for (idx in owned) {
                 val leavingUserId = slots[idx].user?.id ?: 0
-                Room.onBomberDie(idx)
+                Room.onPlayerLeaveInGame(idx, c)
                 slots[idx].user = null
                 slots[idx].isAI = false
                 slots[idx].state = 0
@@ -471,6 +492,7 @@ object Lobby {
                 isRoomActive = false
                 broadcastRoomsGone()
             } else {
+                Room.onPlayersRemovedInGame(c)
                 recheckLoadingBarriersLocked()
                 broadcastRooms()
             }
@@ -479,6 +501,7 @@ object Lobby {
 
     @Synchronized
     fun kickSlot(requester: ClientSocket?, targetSlot: Int) {
+        if (isInGame) return
         if (slotOf(requester) != hostSlot || targetSlot == hostSlot) return
         val slots = Room.slots
         if (targetSlot !in slots.indices) return
@@ -609,7 +632,11 @@ object Lobby {
                 SlotBomber(i, bomber),
             )
             if (s.isAI) {
-                c.send(PracticeSlot103(i, true, hostSlot, s.AILevel))
+                if (gameType == 16) {
+                    c.send(PracticeSlot103(i, true, 0, s.npcDifficulty))
+                } else {
+                    c.send(PracticeSlot103(i, true, hostSlot, s.AILevel))
+                }
             } else if (s.user != null) {
                 c.send(SlotMeta(i, s.meta.copyOf()))
             }

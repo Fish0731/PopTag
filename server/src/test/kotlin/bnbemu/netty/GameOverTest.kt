@@ -96,8 +96,8 @@ class GameOverTest {
             try {
                 assertEquals(600, dropped.Decode2)
                 assertEquals(2, dropped.Decode1)
-                assertEquals(5, dropped.Decode1)
-                assertEquals(6, dropped.Decode1)
+                assertEquals(6, dropped.Decode1, "S183 encodes row before col")
+                assertEquals(5, dropped.Decode1, "S183 encodes col second")
             } finally { dropped.release() }
             Room.onBomberDie(4, 5, 6)
             assertEquals(1, drain().count { opcodeOf(it) == 183 })

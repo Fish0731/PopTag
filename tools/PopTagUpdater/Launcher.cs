@@ -96,7 +96,7 @@ namespace PopTagUpdate {
    await Task.Run(()=>{engine.ArchiveTransaction();engine.Apply(available,Path.Combine(work,"stage"));});
    report("更新完成："+available.version+"。上一个版本的文件已备份，可回滚。");
   }
-  IEnumerable<Process> OwnedGames(){foreach(var p in Process.GetProcessesByName("CA")){bool own=false;try{own=String.Equals(p.MainModule.FileName,Path.Combine(engine.Root,"client/CA.exe"),StringComparison.OrdinalIgnoreCase);}catch{}if(own)yield return p;}}
+  IEnumerable<Process> OwnedGames(){var expected=Path.GetFullPath(Path.Combine(engine.Root,"client","CA.exe"));foreach(var p in Process.GetProcessesByName("CA")){bool own=false;try{own=String.Equals(Path.GetFullPath(p.MainModule.FileName),expected,StringComparison.OrdinalIgnoreCase);}catch{}if(own)yield return p;}}
   bool OwnServer(out Process process){process=null;var pid=Path.Combine(engine.Root,"logs/server.pid");int id;if(!File.Exists(pid)||!Int32.TryParse(File.ReadAllText(pid).Trim(),out id))return false;
    try {using(var search=new ManagementObjectSearcher("SELECT ExecutablePath,CommandLine FROM Win32_Process WHERE ProcessId="+id))foreach(ManagementObject p in search.Get()){
     var exe=Convert.ToString(p["ExecutablePath"]);var cmd=Convert.ToString(p["CommandLine"]);
@@ -110,7 +110,7 @@ namespace PopTagUpdate {
    }catch{}
    if(OwnedGames().Any()||runtimeBusy||OwnServer(out p))throw new IOException("请先点击“关闭本地游戏”，再更新或回滚");
   }
-  void StopOwned(){foreach(var p in OwnedGames()){p.CloseMainWindow();if(!p.WaitForExit(5000))throw new IOException("游戏未退出，请手动关闭；不会强制终止对局");}Process server;if(OwnServer(out server)){server.Kill();server.WaitForExit(5000);}}
+  void StopOwned(){foreach(var p in OwnedGames()){p.CloseMainWindow();if(!p.WaitForExit(5000))throw new IOException("游戏未退出，请手动关闭；不会强制终止对局");}Process server;if(OwnServer(out server)){server.Kill();server.WaitForExit(5000);}try{var pid=Path.Combine(engine.Root,"logs","server.pid");if(File.Exists(pid))File.Delete(pid);}catch{}}
   async Task Launch(){
    if(engine.Pending)throw new IOException("更新未完成，请先回滚");
    if(OwnedGames().Any()){report("本地游戏已经打开。");return;}
