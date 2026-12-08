@@ -9,7 +9,9 @@ internal class LocalBattleDrops {
     @Synchronized fun picked(slot: Int, sequence: Int, type: Int) {
         dynamic.remove(sequence)
         if (!consumed.add(sequence)) return
-        if (slot in 4..7 && type in 0..2) upgrades.getOrPut(slot) { mutableListOf() }.add(type)
+        // Record standard ground stat/ability upgrades (0=bubble, 1=skate, 2=potion,
+        // 5=max potion from airplane, 3/4/6/7=other battle upgrades); ignore gold (25/41/76) & special items.
+        if (slot in 4..7 && type in 0..7) upgrades.getOrPut(slot) { mutableListOf() }.add(type)
     }
     data class Drop(val sequence: Int, val type: Int)
     @Synchronized fun allocate(types: List<Int>): List<Drop>? {

@@ -58,6 +58,8 @@ class ChannelEntry(
     val bigMap: Boolean = false,
     val state: Int = 0,
     val enabled: Boolean = true,
+    val minLevel: Int = 1,
+    val maxLevel: Int = bnbemu.server.LocalEconomy.maxLevel,
 ) {
     fun Encode(out: ByteArrayOutputStream, isLast: Boolean) {
         out.ss(name)
@@ -65,16 +67,16 @@ class ChannelEntry(
         out.u8(curCount)
         out.u8(mapNo)
         out.ipv4(if (ip == "127.0.0.1") NetConfig.serverIp else ip)
-        // 14B 恆定欄位 (抓包原樣, 語義未釘死; bigMap 位於其中第 10 位元組)
+        // 14B 频道属性字段: 其中 bytes[5..6] 为入频/建房最低等级 (u16 LE),
+        // bytes[7..8] 为最高等级 (u16 LE, 原美服抓包为 455 = 0x01C7, 已同步提升至 LocalEconomy.maxLevel=720),
+        // byte[10] 为 bigMap 标记
         out.u8(0x01)
         out.u8(0x00)
         out.u8(subMapNo)
         out.u8(0x00)
         out.u8(0x00)
-        out.u8(0x01)
-        out.u8(0x00)
-        out.u8(0xC7)
-        out.u8(0x01)
+        out.u16le(minLevel)
+        out.u16le(maxLevel)
         out.u8(0x00)
         out.u8(if (bigMap) 1 else 0)
         out.u8(0x01)

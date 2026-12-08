@@ -349,7 +349,16 @@ object PassportServer {
 }
 
 // 幀: [len:u16 BE][cmd:u16 BE][payload: len bytes]
-private class PassportFrame(val cmd: Int, val payload: ByteBuf)
+// 實作 ReferenceCounted 並讓 retain/touch 返回 this，確保 Netty pipeline 與 SimpleChannelInboundHandler 正確路由並自動釋放 payload
+private class PassportFrame(val cmd: Int, val payload: ByteBuf) : io.netty.util.ReferenceCounted {
+    override fun refCnt(): Int = payload.refCnt()
+    override fun retain(): io.netty.util.ReferenceCounted { payload.retain(); return this }
+    override fun retain(increment: Int): io.netty.util.ReferenceCounted { payload.retain(increment); return this }
+    override fun touch(): io.netty.util.ReferenceCounted { payload.touch(); return this }
+    override fun touch(hint: Any?): io.netty.util.ReferenceCounted { payload.touch(hint); return this }
+    override fun release(): Boolean = payload.release()
+    override fun release(decrement: Int): Boolean = payload.release(decrement)
+}
 
 private class PassportDecoder : ByteToMessageDecoder() {
     override fun decode(ctx: ChannelHandlerContext, buf: ByteBuf, out: MutableList<Any>) {
@@ -409,7 +418,18 @@ private object PassportHandler : SimpleChannelInboundHandler<PassportFrame>() {
                 val username = target.removePrefix("NGP")
                 println("[Passport] 會話查詢: 目標=$target (帳號=$username)")
 
-                val account = PassportServer.ACCOUNTS[username.lowercase()] ?: PassportServer.lastAccount
+                val account = if (username.isNotBlank()) {
+                    PassportServer.ACCOUNTS[username.lowercase()] ?: PassportServer.PassportAccount(
+                        username = username,
+                        charName = username,
+                        userId = bnbemu.server.Lobby.allocateUniqueUserId(
+                            username,
+                            (username.hashCode() and 0x7FFF).coerceAtLeast(1000)
+                        )
+                    )
+                } else {
+                    PassportServer.lastAccount
+                }
                 println("[Passport] 會話返回: 角色名=${account.charName}, 帳號數值=${account.userId}")
 
                 PassportServer.buildReply2E(

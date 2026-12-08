@@ -43,7 +43,7 @@ class ClientSocket : SimpleChannelInboundHandler<ByteBuf>() {
             else -> buf.Decode1
         }
 
-        val handler = handlerArray[opcode]
+        val handler = if (opcode in handlerArray.indices) handlerArray[opcode] else null
         val opName = OpcodeManager.recvOps[opcode]
         if (debugMode || opName == null || handler == null) {
             logPacket(opcode, opName, handler, buf)

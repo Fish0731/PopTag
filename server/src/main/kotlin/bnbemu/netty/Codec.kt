@@ -77,6 +77,13 @@ class Decoder : ByteToMessageDecoder() {
                 buf.Decode2
             }
 
+            if (payloadLen < opcodeLen) {
+                println("Payload 長度非法 ($payloadLen < $opcodeLen)，斷開連接: ${ctx.channel().remoteAddress()}")
+                buf.clear()
+                ctx.close()
+                return
+            }
+
             if (buf.readableBytes() < (payloadLen + crcLen)) {
                 buf.resetReaderIndex()
                 return
@@ -125,6 +132,10 @@ class Encoder : MessageToByteEncoder<PKT>() {
         NetConfig.enterContext(ctx)
         try {
             val opcode = OpcodeManager.getSendOp(pkt.javaClass) // m_nPacketType
+            if (opcode < 0 && !(m_nCipherDegree == 0 && isEN)) {
+                println("[Encoder] 略過未註冊的發送封包: ${pkt.javaClass.name}")
+                return
+            }
             SendPacketBase(out, m_nCipherDegree).apply { // 操作buf = 操作out
                 // 把writerIndex設在header結束的位置 來寫入payload
                 buf.writerIndex(headerLen)

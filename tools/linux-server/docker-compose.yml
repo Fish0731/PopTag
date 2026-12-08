@@ -1,6 +1,8 @@
 services:
   poptag-server:
-    build: .
+    build:
+      context: ../..
+      dockerfile: tools/linux-server/Dockerfile
     container_name: poptag-server
     restart: unless-stopped
     # Linux 公网强烈推荐 host 网络模式，避免 Docker userland proxy 改写 UDP 来源 IP 导致对称 NAT 中继掉包
@@ -19,6 +21,6 @@ services:
     #   - "4849:4849/udp"
     #   - "4151-4160:4151-4160/udp"
     volumes:
-      - ./server/Config.yaml:/app/server/Config.yaml
-      - ./server/data:/app/server/data
-      - ./logs:/app/logs
+      - ../../server/Config.yaml:/app/server/Config.yaml
+      - ../../server/data:/app/server/data
+      - ../../logs:/app/logs

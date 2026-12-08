@@ -60,7 +60,7 @@ sudo bash install.sh
 ## 4. 玩家 Windows 客户端如何连公网服
 
 1. 所有联机玩家的 Windows 客户端均需使用**同一版更新后的 `client\CA.exe`**。
-2. 玩家关闭游戏后，双击客户端目录里的 **`client\改服务器地址.cmd`**，输入你的 **Linux 公网 IPv4** 并回车。
+2. 玩家关闭游戏后，运行 **`tools\client-tools\改服务器地址.cmd`**（若发布包已复制到客户端目录，也可直接双击 **`client\改服务器地址.cmd`**），输入你的 **Linux 公网 IPv4** 并回车。
 3. 直接双击 **`client\CA.exe`** 启动游戏登录即可（**不要**再运行本地的 `Start.cmd`，否则会试图启动本地服务端）。
 
 ---

@@ -54,14 +54,16 @@ internal fun SendPacketBase.encodePracticePlayerInfo(blob: ByteArray, bombStyle:
     }
     // AI battle needs the same local map-script controller as practice.
     // Preserve its native team byte instead of applying the practice color rule.
+    val controllerSlot = Room.authoritativeControllerSlot().takeIf { it >= 0 } ?: 0
+    val isControllerSlot = slot == controllerSlot
     val mapScriptController = Room.localGameMode in listOf(0, 15, 16) &&
-        slot==0 && user != null && Room.slots.any { it.user === user }
-    if (color == null && !mapScriptController && slot==0) EncodeBuffer(blob.copyOfRange(5, nameOffset)) else {
+        isControllerSlot && user != null && Room.slots.any { it.user === user }
+    if (color == null && !mapScriptController && isControllerSlot) EncodeBuffer(blob.copyOfRange(5, nameOffset)) else {
         EncodeBuffer(blob.copyOfRange(5, nameOffset - 3))
         // 68848D tests bit1 of metadata[0] to elect the local map-script
         // controller. The captured START packet clears it (4 vs room's 6).
         val encodedMeta = ((blob[nameOffset-3].toInt() and 255) shl 8) or (blob[nameOffset-2].toInt() and 255)
-        val meta = (encodedMeta xor 0xa569).let {if(slot==0) it else it and 6.inv()}
+        val meta = (encodedMeta xor 0xa569).let {if(isControllerSlot) it else it and 6.inv()}
         Encode2(if (mapScriptController) meta or 2 else meta)
         if (color == null) EncodeBuffer(blob.copyOfRange(nameOffset - 1, nameOffset))
         else Encode1(color.coerceIn(0, 8))
