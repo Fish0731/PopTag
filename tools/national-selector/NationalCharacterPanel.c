@@ -441,6 +441,7 @@ static BOOL OnChooserButton(int x,int y) {
 static LRESULT CALLBACK PanelProc(HWND,UINT,WPARAM,LPARAM);
 static LRESULT CALLBACK OwnerProc(HWND window,UINT message,WPARAM wp,LPARAM lp) {
     WNDPROC previous=original_owner_proc;
+    if(message==WM_CAPTURECHANGED || message==WM_CANCELMODE) drag_offset=-1;
     if(context==1 && panel && room_ready && !ending && native_modal_depth==0) {
         RECT rect;GetClientRect(owner,&rect);
         int rw=rect.right ? rect.right : 800,rh=rect.bottom ? rect.bottom : 600;
@@ -578,7 +579,7 @@ static LRESULT CALLBACK PanelProc(HWND window,UINT message,WPARAM wp,LPARAM lp) 
         }
         {
             int index=Hit(x,y);
-            player_index=0;
+            if(context==1) player_index=0;
             if(index>=0 && (context!=1 || SelectRole(characters[index].role))) {
                 chosen=characters[index].role; last_picked=chosen; Refresh();
             }
@@ -617,6 +618,10 @@ static LRESULT CALLBACK PanelProc(HWND window,UINT message,WPARAM wp,LPARAM lp) 
     case WM_LBUTTONUP:
         drag_offset=-1;
         if(GetCapture()==window || (context==1 && GetCapture()==owner)) ReleaseCapture();
+        return 0;
+    case WM_CAPTURECHANGED:
+    case WM_CANCELMODE:
+        drag_offset=-1;
         return 0;
     case WM_MOUSEMOVE:
         if(width<=0 || height<=0) return 0;

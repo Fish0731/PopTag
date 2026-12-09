@@ -100,7 +100,9 @@ fun GameResult(
             }
         } else if (isAI) {
             Encode1(2) // slotType = 2 (AI Bot)
-            Encode1(if (draw) 1 else if (winnerTeam == 0) 2 else 0)
+            val aiWon = winningSlots?.contains(slotIndex)
+                ?: if (Room.localGameMode == 0) slot!!.color.toInt() == winnerTeam else winnerTeam != 0
+            Encode1(if (draw) 1 else if (aiWon) 0 else 2)
             Encode1(0)
             Encode1(0)
             Encode2(if (Room.localGameMode == 16) bnbemu.server.npcDifficultyBadgeLevel(slot!!.npcDifficulty) else slot!!.AILevel)

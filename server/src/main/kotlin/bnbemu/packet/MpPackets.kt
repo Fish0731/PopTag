@@ -101,9 +101,13 @@ object MpPackets {
 
     private fun wrapSsdBlock(payload: ByteArray): ByteArray {
         val totalLen = 6 + payload.size
+        val bodyLen = totalLen - 5
+        require(bodyLen <= 0xFFFFFF) { "SSD block too large: $bodyLen" }
         val block = ByteArray(totalLen)
         block[0] = 24
-        block[1] = ((totalLen - 5) and 0xFF).toByte()
+        block[1] = (bodyLen and 0xFF).toByte()
+        block[2] = ((bodyLen ushr 8) and 0xFF).toByte()
+        block[3] = ((bodyLen ushr 16) and 0xFF).toByte()
         System.arraycopy(payload, 0, block, 6, payload.size)
         return ssdEncodeFull(block)
     }

@@ -25,7 +25,9 @@ import bnbemu.packet.localUserMapEntry
  */
 val StageInitReq = PKTHandler { c ->
     bnbemu.server.Lobby.onStageInit(c)
-    bnbemu.server.Room.cancelPendingReturn()
+    if (bnbemu.server.Lobby.humanCount() == 0) {
+        bnbemu.server.Room.cancelPendingReturn()
+    }
     c.send(
         Unk310(), Unk302(),
         UserMapInfo(users=c.users.map(::localUserMapEntry)),

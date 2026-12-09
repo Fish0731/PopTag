@@ -4,12 +4,12 @@ import io.github.classgraph.ClassGraph
 import bnbemu.Ver
 import bnbemu.loadYaml
 import bnbemu.locale
-import java.util.IdentityHashMap
+import java.util.concurrent.ConcurrentHashMap
 
 object OpcodeManager {
     val recvOps: Map<Int, String>
     private val sendOps: Map<String, Int>
-    val sendOpCache = IdentityHashMap<Class<*>, Int>(1000)
+    val sendOpCache = ConcurrentHashMap<Class<*>, Int>(1000)
 //    private val sendOpCache = ConcurrentHashMap<Class<*>, Int>()
 
     init {

@@ -396,4 +396,315 @@ class AuditRegressionTest {
             b.release()
         }
     }
+
+    @Test
+    fun `stage init from lobby player or departing guest does not cancel active room settlement or return`() {
+        val (host, hostOut) = makeClient(91701, "StageHost")
+        val (guest, _) = makeClient(91702, "StageGuest")
+        val (outsider, _) = makeClient(91703, "StageOutsider")
+        val savedDelay = Room.gameOverDelayMs
+        val savedReturn = Room.returnToRoomDelayMs
+        try {
+            Room.gameOverDelayMs = 40L
+            Room.returnToRoomDelayMs = 80L
+            Lobby.join(host)
+            Lobby.join(guest)
+            Lobby.join(outsider)
+            Lobby.createRoom(host, "StageInitGuard", "", 0)
+            Lobby.joinRoom(guest, Lobby.ROOM_NO, Lobby.ROOM_KEY, "")
+            Room.slots[0].color = 0
+            Room.slots[1].color = 1
+            Room.startGame(Room.mapId)
+            hostOut.clear()
+
+            Room.onLastTeamStanding(0)
+            assertTrue(Room.gameOverSent)
+            assertTrue(Room.returnToRoomPending)
+
+            // 1) Outsider enters lobby (e.g. login or exit shop) -> sends StageInitReq
+            val req1 = Unpooled.buffer()
+            try {
+                with(bnbemu.handler.StageInitReq) { req1.handle(outsider) }
+            } finally {
+                req1.release()
+            }
+            // 2) Guest leaves room back to lobby during settlement -> sends StageInitReq
+            val req2 = Unpooled.buffer()
+            try {
+                with(bnbemu.handler.StageInitReq) { req2.handle(guest) }
+            } finally {
+                req2.release()
+            }
+
+            // Host must still receive GameResult (150) and ReturnToRoom (155), and finish returning to room
+            val deadline = System.currentTimeMillis() + 3000
+            while (System.currentTimeMillis() < deadline && Room.returnToRoomPending) {
+                Thread.sleep(15)
+            }
+            assertFalse(Room.returnToRoomPending, "Host must complete ReturnToRoom even after outsider & guest sent StageInitReq")
+            assertTrue(hostOut.any { it.op == 150 }, "Host must receive GameResult (150)")
+            assertTrue(hostOut.any { it.op == 155 }, "Host must receive ReturnToRoom (155)")
+        } finally {
+            Room.gameOverDelayMs = savedDelay
+            Room.returnToRoomDelayMs = savedReturn
+        }
+    }
+
+    @Test
+    fun `lobby blocks joining during post-match result window until returnToRoom completes`() {
+        val (host, _) = makeClient(91801, "WindowHost")
+        val (latecomer, lateOut) = makeClient(91802, "WindowLatecomer")
+        val savedDelay = Room.gameOverDelayMs
+        val savedReturn = Room.returnToRoomDelayMs
+        try {
+            Room.gameOverDelayMs = 10L
+            Room.returnToRoomDelayMs = 250L
+            Lobby.join(host)
+            Lobby.join(latecomer)
+            Lobby.createRoom(host, "ResultWindowLock", "", 16)
+            Room.slots[4].isAI = true
+            Room.startGame(Room.mapId)
+
+            Room.onLastTeamStanding(0)
+            // Wait until GameResult is sent and endGame() flips matchRunning=false,
+            // while still inside the post-match result screen window before ReturnToRoom.
+            val endDeadline = System.currentTimeMillis() + 1500
+            while (System.currentTimeMillis() < endDeadline && Room.matchRunning) {
+                Thread.sleep(10)
+            }
+            assertFalse(Room.matchRunning, "matchRunning should already be false after GameResult/endGame()")
+            assertTrue(Room.returnToRoomPending, "returnToRoomPending must still be true during result screen")
+            assertTrue(Lobby.isInGame, "Lobby.isInGame must remain true during post-match result window")
+
+            lateOut.clear()
+            Lobby.joinRoom(latecomer, Lobby.ROOM_NO, Lobby.ROOM_KEY, "")
+            assertFalse(Lobby.isInRoom(latecomer), "Latecomer must not be allowed to join during post-match result window")
+
+            // Once ReturnToRoom + snapshot completes, room unlocks and latecomer can join cleanly
+            val returnDeadline = System.currentTimeMillis() + 3000
+            while (System.currentTimeMillis() < returnDeadline && Lobby.isInGame) {
+                Thread.sleep(15)
+            }
+            assertFalse(Lobby.isInGame, "Lobby.isInGame must become false after ReturnToRoom snapshot completes")
+            Lobby.joinRoom(latecomer, Lobby.ROOM_NO, Lobby.ROOM_KEY, "")
+            assertTrue(Lobby.isInRoom(latecomer), "Latecomer should be able to join once room has returned")
+        } finally {
+            Room.gameOverDelayMs = savedDelay
+            Room.returnToRoomDelayMs = savedReturn
+        }
+    }
+
+    @Test
+    fun `lobby blocks joining during monster stage transition window`() {
+        val (host, _) = makeClient(91901, "MonTransHost")
+        val (latecomer, _) = makeClient(91902, "MonTransLate")
+        Lobby.join(host)
+        Lobby.join(latecomer)
+        Lobby.createRoom(host, "MonsterTransLock", "", 14)
+        Room.monsterTransitionPending = true
+        assertFalse(Room.matchRunning)
+        assertTrue(Lobby.isInGame, "Lobby.isInGame must stay true during Monster stage transition")
+
+        Lobby.joinRoom(latecomer, Lobby.ROOM_NO, Lobby.ROOM_KEY, "")
+        assertFalse(Lobby.isInRoom(latecomer), "Lobby player must not join during Monster stage transition")
+
+        Room.reset()
+        assertFalse(Room.monsterTransitionPending)
+        assertFalse(Lobby.isInGame)
+    }
+
+    @Test
+    fun `GameStartMapInfo preserves Dao role 0 for occupied slots while keeping empty fallback 5`() {
+        val (host, _) = makeClient(92001, "DaoHost")
+        host.users[0].selectedBomber = 0 // 皮蛋 (Dao)
+        Lobby.join(host)
+        Lobby.createRoom(host, "DaoRoom", "", 16)
+        Room.slots[0].bomber = 0
+        Room.slots[4].isAI = true
+        Room.slots[4].bomber = 0
+
+        val buf = Unpooled.buffer()
+        try {
+            bnbemu.packet.room.GameStartMapInfo(activeSlots = listOf(0, 4)).encode(SendPacketBase(buf, 3))
+            buf.Decode4 // seed
+            buf.Decode2 // theme
+            buf.DecodeCipherStr // mapName
+            buf.Decode4 // mapId
+            buf.Decode1 // gameOptions
+            buf.Decode1 // flag
+            assertEquals(2, buf.Decode1) // slotCount
+
+            // Slot 0 (human Dao)
+            assertEquals(0, buf.Decode1)
+            buf.Decode1 // spawn
+            assertEquals(0, buf.Decode1, "Human Dao (role 0) must not be coerced to Bazzi (5)")
+            buf.Decode1; buf.Decode1; buf.Decode4; buf.Decode4; buf.Decode4
+
+            // Slot 4 (AI Dao)
+            assertEquals(4, buf.Decode1)
+            buf.Decode1 // spawn
+            assertEquals(0, buf.Decode1, "AI Dao (role 0) must not be coerced to Bazzi (5)")
+        } finally {
+            buf.release()
+        }
+    }
+
+    @Test
+    fun `classic base maps have verified 15x13 dimensions enabling drill and battle drops`() {
+        val classics = listOf("Village10", "Camp08", "Factory07", "Patrit14", "Ice14", "Desert07", "Ocean08", "Bula00", "Cookie01", "forest21", "patrit19")
+        for (name in classics) {
+            assertEquals(bnbemu.server.LocalMapBounds(15, 13), bnbemu.server.LocalMapBounds.forBoard(name),
+                "Classic map $name must have 15x13 bounds in local-map-dimensions.tsv")
+        }
+        val (host, out) = makeClient(92101, "DrillClassic")
+        Lobby.join(host)
+        Lobby.createRoom(host, "ClassicDrill", "", 16)
+        val village10Id = bnbemu.handler.room.mapIdTable.entries.first { it.value.name == "Village10" }.key
+        Room.mapId = village10Id
+        Room.startGame(village10Id)
+        out.clear()
+
+        Room.onUseDrill(host, row = 5, column = 6, slot = 0, direction = 1)
+        assertTrue(out.any { it.op == 156 }, "UseDrillResult (156) must broadcast on Village10")
+    }
+
+    @Test
+    fun `multiplayer onBomberAction relays host AI actions and settles AI 0x60 win while blocking guest spoof`() {
+        val (host, _) = makeClient(92201, "AiRelayHost")
+        val (guest, guestOut) = makeClient(92202, "AiRelayGuest")
+        Lobby.join(host)
+        Lobby.join(guest)
+        Lobby.createRoom(host, "MpAiAction", "", 16)
+        Lobby.joinRoom(guest, Lobby.ROOM_NO, Lobby.ROOM_KEY, "")
+        Room.slots[4].isAI = true
+        Room.slots[4].user = null
+        Room.startGame(Room.mapId)
+        Lobby.setInGame(true)
+        guestOut.clear()
+
+        fun makeActionBuf(actionSlot: Int, x: Int = 100, y: Int = 100): io.netty.buffer.ByteBuf =
+            Unpooled.buffer().apply {
+                SendPacketBase(this, 3).apply {
+                    Encode1(actionSlot)
+                    Encode2(x)
+                    Encode2(y)
+                }
+            }
+
+        // Guest attempting to spoof host's AI slot (4) must be blocked
+        val spoofBuf = makeActionBuf(0x10 or 4)
+        try {
+            Lobby.onBomberAction(spoofBuf, guest)
+        } finally {
+            spoofBuf.release()
+        }
+        assertFalse(guestOut.any { it.op == 146 }, "Guest must not spoof AI BomberAction")
+
+        // Host sending AI slot (4) movement action must relay to guest
+        val moveBuf = makeActionBuf(0x10 or 4)
+        try {
+            Lobby.onBomberAction(moveBuf, host)
+        } finally {
+            moveBuf.release()
+        }
+        assertTrue(guestOut.any { it.op == 146 }, "Host AI BomberAction must be relayed to guests in multiplayer")
+
+        // Host sending AI slot (4) 0x60 victory action must settle match
+        val winBuf = makeActionBuf(0x60 or 4)
+        try {
+            Lobby.onBomberAction(winBuf, host)
+        } finally {
+            winBuf.release()
+        }
+        assertTrue(Room.gameOverSent, "Host AI action=0x60 must settle match in multiplayer")
+    }
+
+    @Test
+    fun `migrated sole host starts and snapshots using real slot without duplicating slot 0`() {
+        val (oldHost, _) = makeClient(92301, "OldHost")
+        val (newHost, out) = makeClient(92302, "NewHost")
+        Lobby.join(oldHost)
+        Lobby.join(newHost)
+        Lobby.createRoom(oldHost, "MigratedHost", "", 16)
+        Lobby.joinRoom(newHost, Lobby.ROOM_NO, Lobby.ROOM_KEY, "")
+        assertEquals(1, Lobby.slotOf(newHost))
+
+        // Old host leaves mid-match; host migrates to newHost at slot 1, then match ends back to room
+        Room.startGame(Room.mapId)
+        Lobby.setInGame(true)
+        Lobby.leaveRoom(oldHost, isDisconnect = true)
+        Room.endGame()
+        assertEquals(1, Lobby.hostSlot)
+        assertEquals(1, Lobby.uniqueHumanClientCount())
+
+        // 1) sendLocalRoomSnapshot must emit op 100 ONLY for slot 1 (not duplicated at slot 0),
+        //    and keep open empty slot 0 as slotMode=0 (open), not 1 (closed).
+        out.clear()
+        bnbemu.server.sendLocalRoomSnapshot(newHost)
+        val op100Slots = out.filter { it.op == 100 }.map { (it.body[0].toInt() and 0xFF) xor 0x5A }
+        assertEquals(listOf(1), op100Slots, "Snapshot must emit PracticeRoomInfo only for real slot 1")
+        val slot0Ready = out.firstOrNull { it.op == 106 && ((((it.body[0].toInt() and 0xFF) xor 0x5A) ushr 4) == 0) }
+        assertNotNull(slot0Ready, "Snapshot must emit PracticeSlotReady for slot 0")
+        assertEquals(0, ((slot0Ready!!.body[0].toInt() and 0xFF) xor 0x5A) and 0x0F, "Open empty slot 0 must stay open (0)")
+
+        // 2) launchLocalMatch must emit op 100 for real slot 1 (not hardcoded slot 0)
+        out.clear()
+        bnbemu.handler.room.launchLocalMatch(newHost, Room.mapId, Room.themeId, replenish = true)
+        val startOp100Slots = out.filter { it.op == 100 }.map { (it.body[0].toInt() and 0xFF) xor 0x5A }
+        assertEquals(listOf(1), startOp100Slots, "Match start must emit PracticeStartInfo for real slot 1")
+    }
+
+    @Test
+    fun `Pangland14 case-insensitive map name accepts script bombs and OpcodeManager cache is thread-safe`() {
+        assertTrue(OpcodeManager.sendOpCache is java.util.concurrent.ConcurrentHashMap,
+            "OpcodeManager.sendOpCache must be a thread-safe ConcurrentHashMap")
+
+        val (host, out) = makeClient(92401, "PangHost")
+        Lobby.join(host)
+        Lobby.createRoom(host, "PangRoom", "", 0)
+        val pang14Id = bnbemu.handler.room.mapIdTable.entries.first { it.value.name == "Pangland14" }.key
+        Room.mapId = pang14Id
+        Room.startGame(pang14Id)
+        out.clear()
+
+        Room.onMapScriptBombs(host, bnbemu.handler.room.MapScriptBombRequest(
+            power = 3, sourceX = 120, sourceY = 120, state = 3, cells = listOf(4 to 5)
+        ))
+        val deadline = System.currentTimeMillis() + 1500
+        while (System.currentTimeMillis() < deadline && out.none { it.op == 139 }) {
+            Thread.sleep(15)
+        }
+        assertTrue(out.any { it.op == 139 }, "MapScriptBomb (139) must broadcast on Pangland14")
+    }
+
+    @Test
+    fun `GameResult in classic mode marks AI on winning color as winner`() {
+        val (host, _) = makeClient(92501, "ClassicAiRes")
+        Lobby.join(host)
+        Lobby.createRoom(host, "ClassicAi", "", 0)
+        Room.slots[0].color = 0
+        Room.slots[1].isAI = true
+        Room.slots[1].color = 0 // same winning team as human (0)
+        Room.slots[2].isAI = true
+        Room.slots[2].color = 1 // losing team (1)
+
+        val buf = Unpooled.buffer()
+        try {
+            bnbemu.packet.room.GameResult(winnerTeam = 0).encode(SendPacketBase(buf, 3))
+            // Skip 11-byte header
+            repeat(5) { buf.Decode1 }; buf.Decode4; buf.Decode1; buf.Decode1
+            // Slot 0 (Human): 64 bytes (non-zombie)
+            assertEquals(1, buf.Decode1)
+            buf.skipBytes(63)
+            // Slot 1 (AI on team 0 = winner -> outcome 0)
+            assertEquals(2, buf.Decode1)
+            assertEquals(0, buf.Decode1, "AI on winning team 0 in Classic mode must have outcome 0 (win)")
+            buf.Decode1; buf.Decode1; buf.Decode2
+            // Slot 2 (AI on team 1 = loser -> outcome 2)
+            assertEquals(2, buf.Decode1)
+            assertEquals(2, buf.Decode1, "AI on losing team 1 in Classic mode must have outcome 2 (loss)")
+        } finally {
+            buf.release()
+        }
+    }
 }
