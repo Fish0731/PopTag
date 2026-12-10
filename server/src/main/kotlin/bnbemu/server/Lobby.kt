@@ -73,7 +73,7 @@ object Lobby {
     private val pendingPassportLogins = ConcurrentHashMap<String, Long>()
 
     val isInGame: Boolean
-        get() = Room.matchRunning
+        get() = Room.isInMatchLifecycle
 
     fun setInGame(v: Boolean) {
         inGameFlag = v
@@ -678,7 +678,8 @@ object Lobby {
 
             val slots = Room.slots
             if (slotId !in slots.indices) return
-            if (isMp && slots[slotId].user == null) return
+            if (isMp && slots[slotId].user == null && !slots[slotId].isAI) return
+            if (isMp && slots[slotId].isAI && senderSlot != hostSlot) return
 
             val su = slots[slotId].user
             val isOwnedHuman = su != null && !slots[slotId].isAI && su.c === c

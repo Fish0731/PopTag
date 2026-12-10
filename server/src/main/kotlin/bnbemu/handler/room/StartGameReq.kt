@@ -159,6 +159,9 @@ fun launchLocalMatch(c: bnbemu.netty.ClientSocket, mapId: Int, themeId: Int, rep
         Room.matchBombers = activeSlots.filter { Room.slots[it].bomber.toInt() == RANDOM_BOMBER }
             .associateWith { Random.nextInt(8) }
     }
+    val initiatorSlots = Room.slots.indices.filter { Room.slots[it].user?.c === c }
+    val primarySlot = initiatorSlots.firstOrNull() ?: 0
+    val primaryUser = Room.slots.getOrNull(primarySlot)?.user ?: c.users.firstOrNull()
     bnbemu.server.Lobby.broadcastMatchStart(
         c,
         replenish,
@@ -176,11 +179,18 @@ fun launchLocalMatch(c: bnbemu.netty.ClientSocket, mapId: Int, themeId: Int, rep
             timeLimitSec = 0,
             useSelectedColors = Room.localGameMode == 15,
         ),
-        PracticeStartInfo(bombStyle = bnbemu.server.localBombStyle(c.users.firstOrNull()), user = c.users.firstOrNull()),
+        PracticeStartInfo(bombStyle = bnbemu.server.localBombStyle(primaryUser), user = primaryUser, slot = primarySlot),
     )
     if (bnbemu.server.Lobby.uniqueHumanClientCount() <= 1) {
-        c.users.getOrNull(1)?.let { second ->
-            c send PracticeStartInfo(bombStyle = bnbemu.server.localBombStyle(second), user = second, slot = 1)
+        if (initiatorSlots.size > 1) {
+            initiatorSlots.drop(1).forEach { extraSlot ->
+                val extraUser = Room.slots[extraSlot].user ?: return@forEach
+                c send PracticeStartInfo(bombStyle = bnbemu.server.localBombStyle(extraUser), user = extraUser, slot = extraSlot)
+            }
+        } else if (initiatorSlots.isEmpty()) {
+            c.users.getOrNull(1)?.let { second ->
+                c send PracticeStartInfo(bombStyle = bnbemu.server.localBombStyle(second), user = second, slot = 1)
+            }
         }
         c.send(
             // Keep the stage-clear clock and server deadline on the same time limit.

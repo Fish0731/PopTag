@@ -75,7 +75,9 @@ fun GameStartMapInfo(
 
     for (i in roster) {
         val slot = Room.slots.getOrNull(i)
-        val bomberId = resolvedBombers[i] ?: slot?.bomber?.toInt()?.let { if (it == 0) 5 else it } ?: 5
+        val occupied = slot != null && (slot.user != null || slot.isAI)
+        // Role 0 is Dao (皮蛋); only default uninitialized empty slots (capture replay) to 5.
+        val bomberId = resolvedBombers[i] ?: slot?.bomber?.toInt()?.let { if (it == 0 && !occupied) 5 else it } ?: 5
         // Live solo practice also uses the room's selected color. Keep the
         // no-argument captured packet unchanged for protocol replay.
         val team = if (gameOptions == 0 || useSelectedColors && gameOptions == 15) {

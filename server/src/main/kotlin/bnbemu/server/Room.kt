@@ -171,6 +171,14 @@ object Room {
     @Synchronized
     internal fun onPlayerLeaveInGame(slotId: Int, client: ClientSocket) {
         zombieLoadedClients.remove(client)
+        if (!matchRunning || gameOverSent) {
+            if (slotId in slots.indices) {
+                slots[slotId].matchState = SlotMatchState.DEAD
+                zombieInfected.remove(slotId)
+                zombieTransformed.remove(slotId)
+            }
+            return
+        }
         if (!isZombieSeedBoard()) {
             onBomberDie(slotId)
             return
@@ -342,9 +350,13 @@ object Room {
     @Volatile private var robotMergeAnnounced = false
     @Volatile private var robotTransformed = false
     private val monsterKickRequests: MutableMap<Int, Pair<ByteArray, Long>> = ConcurrentHashMap()
-    @Volatile private var monsterTransitionPending = false
+    @Volatile internal var monsterTransitionPending = false
+    @Volatile internal var returnToRoomPending = false
     @Volatile internal var monsterBoardLoadPending = false
     @Volatile internal var monsterBoardStartSent = false
+
+    val isInMatchLifecycle: Boolean
+        get() = matchRunning || returnToRoomPending || monsterTransitionPending
     @Volatile internal var economyReceipt = ""
     private val angelUsersThisBoard = mutableSetOf<Int>()
     // Monster-stage initialization in the 2010 client sets the wait to 0xDAC ms.
@@ -364,7 +376,11 @@ object Room {
     internal const val MONSTER_OBJECT_CAPACITY = 120
 
     // Invalidates both delayed results and returns when a player leaves or starts anew.
-    fun cancelPendingReturn() { roomGeneration.incrementAndGet() }
+    fun cancelPendingReturn() {
+        roomGeneration.incrementAndGet()
+        returnToRoomPending = false
+        monsterTransitionPending = false
+    }
     private var nextMonsterBombId = 0x6000
     // Native CMapPublicValue uses 1000 records, with 600..999 reserved
     // beyond the board's ordinary entries (65DB41). High monster bomb IDs
@@ -376,7 +392,7 @@ object Room {
         executor.execute {
             if(generation!=roomGeneration.get() || !matchRunning || gameOverSent || client !in uniqueClients) return@execute
             val name=bnbemu.handler.room.mapIdTable[activeMapId]?.name ?: return@execute
-            if(!name.startsWith("PangLand")) return@execute
+            if(!name.startsWith("PangLand", ignoreCase = true)) return@execute
             val bounds=LocalMapBounds.forBoard(name) ?: return@execute
             val cells=request.cells.distinct()
             if(cells.any { (row,column)-> !bounds.contains(column,row) }) return@execute
@@ -1087,17 +1103,35 @@ object Room {
     }
 
     private fun rebuildCampaignBoard(nextMapId: Int, nextThemeId: Int, generation: Long) {
-        val client = slots.getOrNull(Lobby.hostSlot)?.user?.c ?: uniqueClients.firstOrNull() ?: return
+        fun activeLauncher(): ClientSocket? =
+            slots.getOrNull(Lobby.hostSlot)?.user?.c?.takeIf { it.ch?.isActive == true }
+                ?: uniqueClients.firstOrNull { it.ch?.isActive == true }
+        if (activeLauncher() == null) {
+            monsterTransitionPending = false
+            Lobby.broadcastRooms()
+            return
+        }
         BC(ReturnToRoom())
         executor.schedule({
-            if (roomGeneration.get() != generation || !monsterTransitionPending || !client.ch.isActive) return@schedule
-            uniqueClients.filter { it.ch.isActive }.forEach { peer ->
+            if (roomGeneration.get() != generation || !monsterTransitionPending) return@schedule
+            val peers = uniqueClients.filter { it.ch?.isActive == true }.toList()
+            if (peers.isEmpty()) {
+                monsterTransitionPending = false
+                Lobby.broadcastRooms()
+                return@schedule
+            }
+            peers.forEach { peer ->
                 sendLocalRoomSnapshot(peer, includeInventory = false)
             }
             executor.schedule({
-                if (roomGeneration.get() == generation && monsterTransitionPending && client.ch.isActive) {
-                    bnbemu.handler.room.launchLocalMatch(client, nextMapId, nextThemeId, replenish = false)
+                if (roomGeneration.get() != generation || !monsterTransitionPending) return@schedule
+                val launcher = activeLauncher()
+                if (launcher == null) {
+                    monsterTransitionPending = false
+                    Lobby.broadcastRooms()
+                    return@schedule
                 }
+                bnbemu.handler.room.launchLocalMatch(launcher, nextMapId, nextThemeId, replenish = false)
             }, 500, TimeUnit.MILLISECONDS)
         }, 500, TimeUnit.MILLISECONDS)
     }
@@ -1437,6 +1471,7 @@ object Room {
     @Synchronized private fun emitMatchResult(humanWin: Boolean, winnerSlot: Int?, detail: String = "", winningSlots: Set<Int>? = null) {
         if (gameOverSent) return
         gameOverSent = true
+        returnToRoomPending = true
         val draw = winnerSlot == null
         println(
             "[Room] 对局结束: " + (if (draw) "平局" else if (humanWin) "玩家胜" else "AI 胜") +
@@ -1469,6 +1504,8 @@ object Room {
                             // this notice only after returning to the room.
                             pendingWalletNotices.remove(client)?.let { client send bnbemu.packet.StageNotice(it) }
                         }
+                        returnToRoomPending = false
+                        Lobby.broadcastRooms()
                         println("[Room] Returned to existing room mode=$localGameMode map=$mapId")
                     }
                 }, 500, TimeUnit.MILLISECONDS)
