@@ -707,4 +707,58 @@ class AuditRegressionTest {
             buf.release()
         }
     }
+
+    @Test
+    fun `five-byte CPrepareStage ReadyReq toggles guest FLAG_READY, broadcasts S102, and unlocks with S304`() {
+        val (host, hostOut) = makeClient(92601, "SandboxHost")
+        val (guest, guestOut) = makeClient(92602, "SandboxGuest")
+        Lobby.join(host)
+        Lobby.join(guest)
+        Lobby.createRoom(host, "SandboxDualRoom", "", 0)
+        Lobby.joinRoom(guest, Lobby.ROOM_NO, Lobby.ROOM_KEY, "")
+        assertEquals(1, Lobby.slotOf(guest))
+        assertFalse(Lobby.checkMultiplayerStartAllowed(host, replenish = true), "Host must not start before guest is ready")
+
+        fun sendFiveByteReady(client: ClientSocket, ready: Int) {
+            val buf = Unpooled.buffer()
+            try {
+                SendPacketBase(buf, 3).apply {
+                    Encode1(ready)
+                    Encode4(0x12345678)
+                }
+                with(bnbemu.handler.room.ReadyReq) { buf.handle(client) }
+            } finally {
+                buf.release()
+            }
+        }
+
+        // Guest clicks Ready in CPrepareStage -> 5-byte C84(ready=1, ctx)
+        hostOut.clear()
+        guestOut.clear()
+        sendFiveByteReady(guest, 1)
+
+        assertTrue((Room.slots[1].state.toInt() and FLAG_READY) != 0, "Guest slot must have FLAG_READY set after 5-byte ReadyReq")
+        assertTrue(hostOut.any { it.op == 102 }, "Host must receive S102 SlotMeta broadcast when guest readies")
+        assertTrue(guestOut.any { it.op == 102 }, "Guest must receive S102 SlotMeta broadcast when guest readies")
+        assertTrue(guestOut.any { it.op == 304 }, "Guest must receive S304 AutoReadyResult to clear CPrepareStage wait lock")
+        assertTrue(Lobby.checkMultiplayerStartAllowed(host, replenish = true), "Host must be allowed to start once guest is ready")
+
+        // Guest cancels Ready -> 5-byte C84(ready=0, ctx)
+        hostOut.clear()
+        guestOut.clear()
+        sendFiveByteReady(guest, 0)
+
+        assertEquals(0, Room.slots[1].state.toInt() and FLAG_READY, "Guest FLAG_READY must clear on 5-byte unready")
+        assertTrue(hostOut.any { it.op == 102 }, "Host must receive S102 SlotMeta broadcast when guest unreadies")
+        assertTrue(guestOut.any { it.op == 304 }, "Guest must receive S304 AutoReadyResult on unready")
+        assertFalse(Lobby.checkMultiplayerStartAllowed(host, replenish = true), "Host must not start after guest unreadies")
+
+        // Host sending 5-byte C84 gets S304 only (no SlotMeta / FLAG_READY)
+        hostOut.clear()
+        guestOut.clear()
+        sendFiveByteReady(host, 1)
+        assertEquals(0, Room.slots[0].state.toInt() and FLAG_READY, "Host slot must not acquire FLAG_READY")
+        assertTrue(hostOut.any { it.op == 304 }, "Host must still receive S304 AutoReadyResult")
+        assertFalse(guestOut.any { it.op == 102 }, "Host 5-byte C84 must not broadcast S102")
+    }
 }
