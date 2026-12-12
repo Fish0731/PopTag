@@ -5,6 +5,7 @@ import bnbemu.server.Room
 import bnbemu.server.UdpPeers
 import bnbemu.server.User
 import io.netty.bootstrap.Bootstrap
+import io.netty.buffer.ByteBuf
 import io.netty.channel.Channel
 import io.netty.channel.ChannelFuture
 import io.netty.channel.ChannelHandler
@@ -140,9 +141,14 @@ object UdpRelay {
     private fun tcpRemoteIpOf(u: User?): InetAddress? =
         (u?.c?.ch?.remoteAddress() as? InetSocketAddress)?.address
 
-    fun slotOfSender(sender: InetSocketAddress?): Int = slotOfSender(-1, sender)
+    private fun isSenderIpKnownForUser(senderIp: InetAddress, u: User): Boolean {
+        val obs = UdpPeers.observedOf(u.id)
+        return (obs != null && senderIp == obs.address) || (tcpRemoteIpOf(u)?.let { senderIp == it } == true)
+    }
 
-    fun slotOfSender(targetSlot: Int, sender: InetSocketAddress?): Int {
+    fun slotOfSender(sender: InetSocketAddress?): Int = slotOfSender(-1, sender, null)
+
+    fun slotOfSender(targetSlot: Int, sender: InetSocketAddress?, payload: ByteBuf? = null): Int {
         if (sender == null) return -1
         // 1. Exact (IP, port) match from UdpPeers registration
         val uid = UdpPeers.userIdOf(sender)
@@ -163,8 +169,22 @@ object UdpRelay {
                 }
             }
         }
-        // 3. Unique source-IP fallback excluding targetSlot (handles 2 players behind one Symmetric NAT)
         val senderIp = sender.address ?: return -1
+        // 3. Disambiguate multiple players behind the same NAT/CGNAT IP via P2P envelope [0x01, senderSlot]
+        if (payload != null && payload.readableBytes() >= 2 && targetSlot in 0 until SLOTS) {
+            val ridx = payload.readerIndex()
+            if (payload.getUnsignedByte(ridx).toInt() == 1) {
+                val claimedSlot = payload.getUnsignedByte(ridx + 1).toInt()
+                if (claimedSlot in 0 until minOf(SLOTS, slots.size) && claimedSlot != targetSlot) {
+                    val s = slots[claimedSlot]
+                    val u = s.user
+                    if (u != null && !s.isAI && isSenderIpKnownForUser(senderIp, u)) {
+                        return claimedSlot
+                    }
+                }
+            }
+        }
+        // 4. Unique source-IP fallback excluding targetSlot (handles 2 players behind one Symmetric NAT)
         var matchedSlot = -1
         var matchCount = 0
         for (i in slots.indices) {
@@ -172,10 +192,7 @@ object UdpRelay {
             val s = slots[i]
             val u = s.user ?: continue
             if (s.isAI) continue
-            val obs = UdpPeers.observedOf(u.id)
-            val ipMatch = (obs != null && senderIp == obs.address) ||
-                (tcpRemoteIpOf(u)?.let { senderIp == it } == true)
-            if (ipMatch) {
+            if (isSenderIpKnownForUser(senderIp, u)) {
                 matchedSlot = i
                 matchCount++
             }
@@ -202,7 +219,7 @@ object UdpRelay {
     private class RelayHandler(private val targetSlot: Int) : SimpleChannelInboundHandler<DatagramPacket>() {
         override fun channelRead0(ctx: ChannelHandlerContext, pkt: DatagramPacket) {
             val sender = pkt.sender()
-            val srcSlot = slotOfSender(targetSlot, sender)
+            val srcSlot = slotOfSender(targetSlot, sender, pkt.content())
             if (srcSlot !in 0 until SLOTS) {
                 dropped.incrementAndGet()
                 return

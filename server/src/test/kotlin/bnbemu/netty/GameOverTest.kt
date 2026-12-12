@@ -87,20 +87,39 @@ class GameOverTest {
             Room.startGame(map.key)
             ch.outboundMessages().clear()
             Room.recordBattlePickup(cs, 4, 30, 2)
+            Room.recordBattlePickup(cs, 4, 31, 0)
+            Room.recordBattlePickup(cs, 4, 32, 81) // Ctrl needle must not drop
             val body = Unpooled.buffer()
             try {
                 with(SendPacketBase(body, 3)) { Encode2(4); Encode2(5); Encode2(5); Encode2(6) }
                 with(bnbemu.handler.room.BoxItemSpawnReport) { body.handle(cs) }
             } finally { body.release() }
-            val dropped = encode(drain().single { opcodeOf(it) == 183 })
-            try {
-                assertEquals(600, dropped.Decode2)
-                assertEquals(2, dropped.Decode1)
-                assertEquals(6, dropped.Decode1, "S183 encodes row before col")
-                assertEquals(5, dropped.Decode1, "S183 encodes col second")
-            } finally { dropped.release() }
+            val drops = drain().filter { opcodeOf(it) == 173 }
+            assertEquals(2, drops.size, "AI death must emit S173 scatter animation for all non-Ctrl items eaten (2, 0)")
+            val bounds = requireNotNull(bnbemu.server.LocalMapBounds.forBoard(map.value.name))
+            val openSet = bnbemu.server.LocalMapBattleCells.forBoard(map.value.name)?.openCells?.toSet()
+            val coords = mutableSetOf<Pair<Int, Int>>()
+            val types = mutableListOf<Int>()
+            drops.forEachIndexed { idx, pkt ->
+                val dropped = encode(pkt)
+                try {
+                    types += dropped.Decode1
+                    assertEquals(600 + idx, dropped.Decode2)
+                    assertEquals(5 * 40, dropped.Decode4)
+                    assertEquals(6 * 40 + 39, dropped.Decode4)
+                    val row = dropped.Decode1
+                    val col = dropped.Decode1
+                    assertTrue(bounds.contains(col, row), "S173 row=$row col=$col must stay inside board bounds")
+                    if (openSet != null) {
+                        assertTrue(bnbemu.server.BattleCell(col, row) in openSet, "S173 col=$col row=$row must land on open walkable cell")
+                    }
+                    coords += col to row
+                } finally { dropped.release() }
+            }
+            assertEquals(listOf(2, 0), types)
+            assertEquals(2, coords.size, "Scattered NPC loot must use distinct cells")
             Room.onBomberDie(4, 5, 6)
-            assertEquals(1, drain().count { opcodeOf(it) == 183 })
+            assertEquals(2, drain().count { opcodeOf(it) == 173 }, "Duplicate death report must not duplicate loot")
         } finally { Room.localGameMode = oldMode; Room.mapId = oldMap }
     }
 

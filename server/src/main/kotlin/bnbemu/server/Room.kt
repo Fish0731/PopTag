@@ -278,9 +278,27 @@ object Room {
         }
     }
     private val battleDrops = LocalBattleDrops()
+    private val brokenBoxCells = mutableSetOf<BattleCell>()
+    private val occupiedItemCells = mutableSetOf<BattleCell>()
     @Volatile private var battleAirplaneStartedNanos: Long? = null
     @Volatile private var battleAirplaneLastNanos: Long? = null
     private val battleAirplaneLoadedClients = ConcurrentHashMap.newKeySet<ClientSocket>()
+
+    internal fun onBattleBoxDestroyed(col: Int, row: Int) {
+        if (!matchRunning || gameOverSent || localGameMode != 16) return
+        synchronized(this) { brokenBoxCells.add(BattleCell(col, row)) }
+    }
+
+    internal fun onBattleBoxItemSpawned(col: Int, row: Int) {
+        if (!matchRunning || gameOverSent || localGameMode != 16) return
+        synchronized(this) { occupiedItemCells.add(BattleCell(col, row)) }
+    }
+
+    internal fun onGroundItemConsumed(col: Int, row: Int) {
+        if (!matchRunning || gameOverSent || localGameMode != 16) return
+        synchronized(this) { occupiedItemCells.remove(BattleCell(col, row)) }
+    }
+
     internal fun recordBattlePickup(client: ClientSocket, slotId: Int, sequence: Int, type: Int) {
         if (!matchRunning || gameOverSent || localGameMode != 16 || !isAuthoritativeController(client)) return
         if (slots.getOrNull(slotId)?.hasSeat() != true) return
@@ -422,6 +440,7 @@ object Room {
     var themeId = 0
     @Volatile var localGameMode = 15
     fun localAiCharacter(slot: Int) = if (localGameMode == 16) localNpcCharacter(slot,20 + (slot.coerceIn(4, 7) - 4)) else 5
+    internal fun localNpcOwnerSlot(): Int = if (Lobby.isRoomActive) Lobby.hostSlot else 0
     val bombs = mutableListOf<Bomb>()
     var lastAirplaneTime = 0L
 
@@ -1286,11 +1305,34 @@ object Room {
         if (localGameMode == 16 && slot.isAI && deathX != null && deathY != null) {
             val board = bnbemu.handler.room.mapIdTable[activeMapId]?.name
             val bounds = board?.let(LocalMapBounds::forBoard)
-            // apply_ai_battle_death_patch sends (0x46db71=col, 0x46db62=row), while
-            // EN S183 (0x5486A9 -> 0x55FE7A/0x55C96F) expects (row, col).
+            // apply_ai_battle_death_patch sends (0x46db71=col, 0x46db62=row).
+            // S173 (0x548130 -> 0x55C96F -> 0x4712DA) throws each dropped item in a parabolic
+            // arc from the dead NPC's pixel coordinate (col * 40, row * 40 + 39) to a scattered open cell.
             if (bounds?.contains(deathX, deathY) == true) {
-                battleDrops.death(slotId)?.let { drop ->
-                    BC(BattleItemDrop(drop.sequence, drop.type, row = deathY, col = deathX))
+                val drops = battleDrops.death(slotId)
+                if (drops.isNotEmpty()) {
+                    val bombCells = synchronized(bombs) {
+                        bombs.map { BattleCell(it.gridY, it.gridX) }.toSet()
+                    }
+                    val (brokenSnapshot, occupiedSnapshot) = synchronized(this) {
+                        brokenBoxCells.toSet() to (occupiedItemCells + bombCells)
+                    }
+                    val targetCells = LocalMapBattleCells.selectScatterCells(
+                        boardName = board,
+                        bounds = bounds,
+                        count = drops.size,
+                        brokenBoxCells = brokenSnapshot,
+                        occupiedItemCells = occupiedSnapshot
+                    )
+                    val srcPixelX = deathX * 40
+                    val srcPixelY = deathY * 40 + 39
+                    val paired = drops.zip(targetCells)
+                    synchronized(this) {
+                        paired.forEach { (_, cell) -> occupiedItemCells.add(cell) }
+                    }
+                    paired.forEach { (drop, cell) ->
+                        BC(BattleItemThrowDrop(drop.type, drop.sequence, srcPixelX, srcPixelY, row = cell.y, col = cell.x))
+                    }
                 }
             }
         }
@@ -1650,7 +1692,22 @@ object Room {
     }
 
     // 座位上有人 (人类玩家或 AI)：这是"能不能参战"的判据, 只看座位占用, 不看本局死活。
-    private fun Slot.hasSeat(): Boolean = user != null || isAI
+    internal fun Slot.hasSeat(): Boolean = user != null || isAI
+
+    internal fun canControlInGameSlot(client: ClientSocket, slotId: Int): Boolean {
+        if (gameOverSent || returnToRoomPending || monsterTransitionPending) return false
+        if (Lobby.isRoomActive && !matchRunning) return false
+        val slot = slots.getOrNull(slotId) ?: return false
+        if (!slot.hasSeat()) return false
+        return (!slot.isAI && slot.user?.c === client) || (slot.isAI && isAuthoritativeController(client))
+    }
+
+    internal fun isValidActiveBoardCell(row: Int, column: Int): Boolean {
+        val bounds = if (matchRunning) {
+            bnbemu.handler.room.mapIdTable[activeMapId]?.name?.let(LocalMapBounds::forBoard)
+        } else null
+        return bounds?.contains(column, row) ?: (row in 0..63 && column in 0..63)
+    }
 
     /**
      * 重置一局的参战/存活状态与结算标志 (开局时调用)。
@@ -1669,6 +1726,8 @@ object Room {
     fun resetMatchState() {
         kartRaceProgress.reset()
         battleDrops.reset()
+        brokenBoxCells.clear()
+        occupiedItemCells.clear()
         battleAirplaneStartedNanos = null
         battleAirplaneLastNanos = null
         battleAirplaneLoadedClients.clear()

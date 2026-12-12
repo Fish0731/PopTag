@@ -18,8 +18,8 @@ val BombKickThrowReq = PKTHandler { c ->
     val targetColumn = Decode1
     val moveDuration = Decode2
     val slot = actionSlot and 15
-    if (slot !in Room.slots.indices || actionSlot ushr 4 !in 0..7) return@PKTHandler
-    if (Room.slots[slot].user?.c !== c && !(Room.slots[slot].isAI && Room.uniqueClients.any { it === c })) return@PKTHandler
-    if (listOf(fromRow, fromColumn, targetRow, targetColumn).any { it !in 0..14 } || moveDuration !in 1..10000) return@PKTHandler
+    if (!Room.canControlInGameSlot(c, slot) || actionSlot ushr 4 !in 0..7) return@PKTHandler
+    if (!Room.isValidActiveBoardCell(fromRow, fromColumn) ||
+        !Room.isValidActiveBoardCell(targetRow, targetColumn) || moveDuration !in 1..10000) return@PKTHandler
     Room.onBombKickThrow(actionSlot, bombId, fromRow, fromColumn, targetRow, targetColumn, moveDuration)
 }

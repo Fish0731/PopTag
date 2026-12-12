@@ -387,7 +387,7 @@ object Lobby {
             )
             if (s.isAI) {
                 if (gameType == 16) {
-                    c.send(PracticeSlot103(i, true, 0, s.npcDifficulty))
+                    c.send(PracticeSlot103(i, true, hostSlot, s.npcDifficulty))
                 } else {
                     c.send(PracticeSlot103(i, true, hostSlot, s.AILevel))
                 }
@@ -633,7 +633,7 @@ object Lobby {
             )
             if (s.isAI) {
                 if (gameType == 16) {
-                    c.send(PracticeSlot103(i, true, 0, s.npcDifficulty))
+                    c.send(PracticeSlot103(i, true, hostSlot, s.npcDifficulty))
                 } else {
                     c.send(PracticeSlot103(i, true, hostSlot, s.AILevel))
                 }
@@ -944,18 +944,16 @@ object Lobby {
 
     @Synchronized
     fun canHostModifyRoom(c: ClientSocket?): Boolean {
-        if (c == null) return false
-        if (!isRoomActive) return true
-        if (isInGame) return false
+        if (c == null || isInGame) return false
+        if (!isRoomActive) return Room.uniqueClients.none { it !== c }
         val idx = slotOf(c)
         return idx >= 0 && idx == hostSlot
     }
 
     @Synchronized
     fun canSelectColor(c: ClientSocket?, reqSlot: Int): Boolean {
-        if (c == null || reqSlot !in Room.slots.indices) return false
-        if (!isRoomActive) return true
-        if (isInGame) return false
+        if (c == null || reqSlot !in Room.slots.indices || isInGame) return false
+        if (!isRoomActive) return Room.uniqueClients.none { it !== c }
         val me = slotOf(c)
         if (me < 0) return false
         val target = Room.slots[reqSlot]

@@ -33,20 +33,36 @@ import bnbemu.server.bomber
 private val selectableCharacters = (0..19).toSet() + (24..29).toSet() + setOf(31)
 
 val SelectBomberReq = PKTHandler { c ->
-    if (bnbemu.server.Lobby.isRoomActive && bnbemu.server.Lobby.isInGame) {
+    if (Room.isInMatchLifecycle) {
         skipBytes(readableBytes())
         return@PKTHandler
     }
-    if (readableBytes() != 2) return@PKTHandler
+    if (readableBytes() != 2) {
+        skipBytes(readableBytes())
+        return@PKTHandler
+    }
     val slotIdx = Decode1
     val bomberIdx = Decode1
 
-    val owner=Room.slots.getOrNull(slotIdx)?.user
-    if(owner!=null && owner.c!==c) return@PKTHandler
-    val user=owner ?: c.users.getOrNull(slotIdx) ?: return@PKTHandler
-    if (bomberIdx !in selectableCharacters) return@PKTHandler
+    val slot = Room.slots.getOrNull(slotIdx) ?: return@PKTHandler
+    val owner = slot.user
+    val allowLobbyFallback = !bnbemu.server.Lobby.isRoomActive && Room.slots.all { it.user == null }
+    val allowed = if (bnbemu.server.Lobby.isRoomActive) {
+        !slot.isAI && owner != null && owner.c === c
+    } else {
+        (!slot.isAI && owner != null && owner.c === c) ||
+            (allowLobbyFallback && !slot.isAI && c.users.getOrNull(slotIdx) != null)
+    }
+    val user = if (allowed) (owner ?: c.users.getOrNull(slotIdx)) else null
+    if (user == null || bomberIdx !in selectableCharacters) {
+        // Clear the native wait lock (+0x2f64 = 5) on rejected selections instead of locking room UI.
+        if (c.ch?.isActive == true) {
+            c.send(SlotBomber(slotIdx, slot.bomber.toInt()))
+        }
+        return@PKTHandler
+    }
     if (bomberIdx != RANDOM_BOMBER) user.selectedBomber = bomberIdx
-    Room.slots.getOrNull(slotIdx)?.bomber = bomberIdx
+    slot.bomber = bomberIdx
 
     val pkt = SlotBomber(slotIdx, bomberIdx)
     if (Room.uniqueClients.any()) {

@@ -169,6 +169,7 @@ UseDrillResult: 156
 AutoReadyResult: 304
 DiscardItemResult: 206
 BattleItemDrop: 183
+BattleItemThrowDrop: 173
 ZombieSeedStart: 187
 ZombieContact: 187
 ZombieState: 187

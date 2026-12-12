@@ -32,38 +32,60 @@ val BoxItemSpawnReport = PKTHandler { c ->
         5 -> {
             // 角色死亡上报: first 为 slotId
             val slotId = first
-            val slot = Room.slots.getOrNull(slotId) ?: return@PKTHandler
+            val slot = Room.slots.getOrNull(slotId)
             // AI deaths are reported only by the elected local battle controller.
             // A different player's connection must never eliminate that player.
-            val ownedHuman = slot.user?.c === c
-            val controlledAi = Room.localGameMode == 16 && slot.isAI &&
+            val ownedHuman = slot?.user?.c === c
+            val controlledAi = Room.localGameMode == 16 && slot?.isAI == true &&
                 Room.isAuthoritativeController(c)
-            if (!ownedHuman && !controlledAi) return@PKTHandler
+            if (slot == null || (!ownedHuman && !controlledAi)) {
+                skipBytes(readableBytes())
+                return@PKTHandler
+            }
             // Optional battle-controller extension carries the actual death
             // cell. Legacy human reports stay four bytes with no coordinates.
             val position = if (controlledAi && readableBytes() == 4) Decode2 to Decode2 else null
-            if (readableBytes() != 0) return@PKTHandler
+            if (readableBytes() != 0) {
+                skipBytes(readableBytes())
+                return@PKTHandler
+            }
             Room.onBomberDie(slotId, position?.first, position?.second)
         }
         4 -> {
+            if (readableBytes() < 4) {
+                skipBytes(readableBytes())
+                return@PKTHandler
+            }
             val slotId = Decode2
             val count = Decode2
-            repeat(count.coerceIn(0, 64)) {
+            if (count !in 0..64 || readableBytes() < count * 7) {
+                skipBytes(readableBytes())
+                return@PKTHandler
+            }
+            val allowed = Room.canControlInGameSlot(c, slotId)
+            repeat(count) {
                 val itemSeq = Decode2
                 val gridY = Decode2
                 val gridX = Decode2
                 val flag = Decode1
+                if (allowed && Room.isValidActiveBoardCell(row = gridY, column = gridX)) {
+                    Room.onBattleBoxItemSpawned(col = gridX, row = gridY)
+                }
             }
         }
         1 -> {
-            val token = Decode4
+            if (readableBytes() >= 4) {
+                val token = Decode4
+            }
         }
         2, 3 -> {
             // 角色受困 / 被救状态同步，仅 4 字节 payload，已读取完毕
         }
         0 -> {
-            val arg1 = Decode2
-            val arg2 = Decode2
+            if (readableBytes() >= 4) {
+                val arg1 = Decode2
+                val arg2 = Decode2
+            }
             // Training preserves both owned stock and hotbar count natively.
             // Replacing S198 during item-use invalidates live item references.
             // Battle and monster supplies are replenished only at round start.

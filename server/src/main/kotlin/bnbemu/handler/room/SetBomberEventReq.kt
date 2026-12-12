@@ -25,7 +25,10 @@ import bnbemu.server.Room
 //      客户端在 0x0054A3EA -> 0x0044BD9B 匹配 bombToken 后将 bombId 写入水泡对象 (+0x90) 并扣减待确认计数。
 // server = CGameSession::OnSetBomberEvent
 val SetBomberEventReq = PKTHandler { c ->
-    if (readableBytes() < 11) return@PKTHandler
+    if (readableBytes() < 11) {
+        skipBytes(readableBytes())
+        return@PKTHandler
+    }
     val subType = Decode2
     val slotId = Decode1
     val bombToken = Decode4
@@ -34,18 +37,23 @@ val SetBomberEventReq = PKTHandler { c ->
     val flag0 = Decode1
     val flag1 = Decode1
     val flying = flag1 and 0x20 != 0
-    if (readableBytes() != if (flying) 5 else 0) return@PKTHandler
+    if (readableBytes() != if (flying) 5 else 0) {
+        skipBytes(readableBytes())
+        return@PKTHandler
+    }
     val targetRow = if (flying) Decode1 else null
     val targetColumn = if (flying) Decode1 else null
     val direction = if (flying) Decode1 else 0
     val duration = if (flying) Decode2 else 0
-    if (flying && ((targetRow ?: -1) !in 0..14 || (targetColumn ?: -1) !in 0..14 || direction !in 0..3 || duration !in 1..10000)) return@PKTHandler
+    if (!Room.canControlInGameSlot(c, slotId)) return@PKTHandler
+    if (!Room.isValidActiveBoardCell(gridX, gridY)) return@PKTHandler
+    if (flying && (!Room.isValidActiveBoardCell(targetRow!!, targetColumn!!) || direction !in 0..3 || duration !in 1..10000)) {
+        return@PKTHandler
+    }
     Room.observeBombContext(slotId, subType, c)
 
-    if (slotId in 0..7) {
-        Room.slots[slotId].gridX = gridX
-        Room.slots[slotId].gridY = gridY
-    }
+    Room.slots[slotId].gridX = gridX
+    Room.slots[slotId].gridY = gridY
 
     val bombId = Room.addBomb(
         slotId = slotId,
