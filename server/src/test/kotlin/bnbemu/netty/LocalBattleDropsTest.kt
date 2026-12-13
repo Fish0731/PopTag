@@ -12,12 +12,16 @@ import org.junit.jupiter.api.Test
 import java.util.Random
 
 class LocalBattleDropsTest {
-    @Test fun dropsAllNonCtrlItemsAndSkipsCtrlActiveItemsAndCoins() {
+    @Test fun dropsAllNonCtrlItemsAndSkipsMountsCtrlActiveItemsAndCoins() {
         val ledger = LocalBattleDrops()
-        // Passive stats, skulls/devils, mounts, RedDevil, Skate, Camouflage, Goggle
-        val droppable = listOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 25, 26, 27, 76, 77, 78, 92)
-        // Ctrl active items (f[1] > 0) + coins/rewards/event/exp
-        val nonDroppable = listOf(12, 24, 38, 41, 51, 59, 65, 79, 80, 81, 84, 87, 88, 95, 113, 122, 125, 131, 134, 138, 140)
+        // Passive stats, skulls/devils, RedDevil, Skate, Camouflage, Goggle (f[1] == 0 && f[2] == 1)
+        val droppable = listOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 76, 77, 78, 92)
+        // Mounts/rides (f[2] == 2: types 25..37), Ctrl active items (f[1] > 0), and coins/rewards/event/exp
+        val mounts = (25..37).toList()
+        val nonDroppable = mounts + listOf(12, 24, 38, 41, 51, 59, 65, 79, 80, 81, 84, 87, 88, 95, 113, 122, 125, 131, 134, 138, 140)
+        mounts.forEach { mountType ->
+            assertFalse(LocalBattleDrops.isDroppableType(mountType), "Mount consumable type=$mountType must not drop on NPC death")
+        }
         var seq = 10
         droppable.forEach { ledger.picked(4, seq++, it) }
         nonDroppable.forEach { ledger.picked(4, seq++, it) }
@@ -27,6 +31,7 @@ class LocalBattleDropsTest {
         val drops = ledger.death(4)
         assertEquals(droppable.size, drops.size)
         assertEquals(droppable, drops.map { it.type })
+        assertTrue(drops.none { it.type in 25..37 }, "No mount items may appear in NPC death drops")
         assertEquals((600 until 600 + droppable.size).toList(), drops.map { it.sequence })
         assertTrue(ledger.death(4).isEmpty(), "Second death for same slot must return no drops")
 

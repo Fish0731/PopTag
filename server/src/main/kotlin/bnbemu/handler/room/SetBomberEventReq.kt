@@ -4,6 +4,7 @@ import bnbemu.netty.Decode1
 import bnbemu.netty.Decode2
 import bnbemu.netty.Decode4
 import bnbemu.netty.PKTHandler
+import bnbemu.packet.room.CancelBomberEvent
 import bnbemu.packet.room.SetBomberEvent
 import bnbemu.server.Room
 
@@ -45,9 +46,31 @@ val SetBomberEventReq = PKTHandler { c ->
     val targetColumn = if (flying) Decode1 else null
     val direction = if (flying) Decode1 else 0
     val duration = if (flying) Decode2 else 0
-    if (!Room.canControlInGameSlot(c, slotId)) return@PKTHandler
-    if (!Room.isValidActiveBoardCell(gridX, gridY)) return@PKTHandler
+    val autoBomb = (flag1 and 0x40) != 0
+    fun cancelPendingIfLiveStage() {
+        // CA.exe 0x0053921A increments [CGameStage+0x3050][slot] (m_pendingBombs) for every manual
+        // (non-auto) C→S op 106. If the server silently drops a manual op 106 while CGameStage stays
+        // alive (e.g. during Monster Mode's 60-frame clear delay / stage transition), m_pendingBombs
+        // leaks into Stage 2/3 and caps manual bomb placement below m_nBombCount.
+        // Replying with S→C op 140 (CA.exe 0x0054A596) cancels the local pending bomb and decrements
+        // m_pendingBombs[slot].
+        if (autoBomb || subType !in 0..2 || slotId !in 0..7) return
+        if (!Room.ownsInGameSlot(c, slotId)) return
+        val inLiveMonsterTransition = Room.localGameMode == 14 && (Room.monsterTransitionPending || Room.monsterBoardLoadPending)
+        if (Room.matchRunning || inLiveMonsterTransition) {
+            c.send(CancelBomberEvent(subType = subType, slot = slotId, bombToken = bombToken))
+        }
+    }
+    if (!Room.canControlInGameSlot(c, slotId)) {
+        cancelPendingIfLiveStage()
+        return@PKTHandler
+    }
+    if (!Room.isValidActiveBoardCell(gridX, gridY)) {
+        cancelPendingIfLiveStage()
+        return@PKTHandler
+    }
     if (flying && (!Room.isValidActiveBoardCell(targetRow!!, targetColumn!!) || direction !in 0..3 || duration !in 1..10000)) {
+        cancelPendingIfLiveStage()
         return@PKTHandler
     }
     Room.observeBombContext(slotId, subType, c)

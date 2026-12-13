@@ -19,6 +19,7 @@ import bnbemu.packet.JoinRoomResult
 import bnbemu.packet.LeaveSlot
 import bnbemu.packet.LobbyRoom
 import bnbemu.packet.MpPackets
+import bnbemu.packet.NpcAvailability
 import bnbemu.packet.PracticeSlot103
 import bnbemu.packet.PracticeSlot114
 import bnbemu.packet.PracticeSlotReady
@@ -202,7 +203,8 @@ object Lobby {
 
     fun maxPlayableSlots(): Int {
         val open = Room.slots.count { (it.state.toInt() and FLAG_CLOSED) == 0 }
-        return maxOf(open, humanCount())
+        val limit = bnbemu.handler.room.localMapSeatLimit(Room.mapId)
+        return maxOf(minOf(open, limit), humanCount())
     }
 
     fun roomListPacket(): PKT {
@@ -332,7 +334,19 @@ object Lobby {
         val slots = Room.slots
         val joiningUsers = c.users.take(2)
         val seatLimit = bnbemu.handler.room.localMapSeatLimit(Room.mapId)
-        if (slots.count { it.user != null || it.isAI } + joiningUsers.size > seatLimit) {
+        val currentHumans = slots.count { it.user != null }
+        val activeSeats = slots.count { it.user != null || it.isAI }
+        val aiToSuspend = if (gameType == 16 && currentHumans + joiningUsers.size <= seatLimit) {
+            (activeSeats + joiningUsers.size - seatLimit).coerceAtLeast(0)
+        } else 0
+        if (activeSeats - aiToSuspend + joiningUsers.size > seatLimit) {
+            c.send(JoinRoomResult(JOIN_REJECTED, 0, 0, 0))
+            return
+        }
+        val suspendableAi = if (aiToSuspend > 0) {
+            slots.indices.filter { slots[it].isAI && slots[it].user == null }.takeLast(aiToSuspend)
+        } else emptyList()
+        if (suspendableAi.size < aiToSuspend) {
             c.send(JoinRoomResult(JOIN_REJECTED, 0, 0, 0))
             return
         }
@@ -343,6 +357,14 @@ object Lobby {
         if (freeIndices.size < joiningUsers.size) {
             c.send(JoinRoomResult(JOIN_REJECTED, 0, 0, 0))
             return
+        }
+        for (aiIdx in suspendableAi) {
+            slots[aiIdx].apply {
+                suspendedForMapCapacity = true
+                isAI = false
+                state = FLAG_CLOSED
+            }
+            Room.BC(PracticeSlotReady(aiIdx, 1), PracticeSlot103(aiIdx, false, 0, 0))
         }
 
         val assignedSlots = ArrayList<Triple<Int, User, Int>>(joiningUsers.size)
@@ -477,7 +499,7 @@ object Lobby {
                     hostSlot = nextHost
                     slots[nextHost].state = slots[nextHost].state.toInt() or FLAG_CHIEF
                     Room.BC(SlotMeta(nextHost, slots[nextHost].meta.copyOf()))
-                    if (Room.localGameMode == 14) {
+                    if (Room.isMonsterControlActive()) {
                         repeat(120) { mi -> Room.BC(MonsterControl(mi, nextHost)) }
                         println("[Monster] Migrated monster control to new host slot=$nextHost")
                     }
@@ -594,7 +616,7 @@ object Lobby {
     }
 
     @Synchronized
-    fun sendPostMatchRoomSnapshot(c: ClientSocket?) {
+    fun sendPostMatchRoomSnapshot(c: ClientSocket?, includeInventory: Boolean = true) {
         if (c == null || c.ch?.isActive != true) return
         val slots = Room.slots
         c.send(
@@ -640,6 +662,14 @@ object Lobby {
             } else if (s.user != null) {
                 c.send(SlotMeta(i, s.meta.copyOf()))
             }
+        }
+        if (includeInventory) {
+            val primary = slots.firstOrNull { !it.isAI && it.user?.c === c }?.user ?: c.users.firstOrNull()
+            needleStockPackets(c.users.size).forEach { c.send(it) }
+            c.send(localUserInventory(primary, practice = true))
+        }
+        if (Room.localGameMode == 16) {
+            c.send(NpcAvailability())
         }
     }
 
@@ -708,6 +738,7 @@ object Lobby {
                 if (isMp && !isSelfOrHostAi) return
                 Room.onLastTeamStanding(slotId)
             } else {
+                if (isMp && action == 0x40 && !isSelfOrHostAi) return
                 if (action == 0x40 && buf.readableBytes() >= 2) {
                     buf.Decode1
                     val count = buf.Decode1.coerceIn(0, 16)
@@ -719,9 +750,10 @@ object Lobby {
                 }
                 if (isInGame && senderSlot >= 0) {
                     val relay = MpPackets.BomberActionBroadcast(rawPayload)
+                    val sentClients = HashSet<ClientSocket>()
                     for (s in slots) {
                         val u = s.user
-                        if (u != null && !s.isAI && u.c !== c && u.c.ch?.isActive == true) {
+                        if (u != null && !s.isAI && u.c !== c && u.c.ch?.isActive == true && sentClients.add(u.c)) {
                             u.c.send(relay)
                         }
                     }
@@ -776,10 +808,13 @@ object Lobby {
         }
         val mode = Room.localGameMode
         val timeLimitSec = when (mode) {
-            14 -> 120
+            14 -> bnbemu.packet.MONSTER_TIME_LIMIT_SEC
             15 -> 0
-            else -> if (isZombieSeedMap(mapName)) bnbemu.packet.ZOMBIE_TIME_LIMIT_SEC
-                    else bnbemu.packet.AI_BATTLE_TIME_LIMIT_SEC
+            else -> when {
+                mapName.matches(Regex("Wriggle0[1-5]")) -> 0
+                isZombieSeedMap(mapName) -> bnbemu.packet.ZOMBIE_TIME_LIMIT_SEC
+                else -> bnbemu.packet.AI_BATTLE_TIME_LIMIT_SEC
+            }
         }
         val sentClients = HashSet<ClientSocket>()
         for (i in slots.indices) {
@@ -876,6 +911,18 @@ object Lobby {
             }
         }
         Room.onBoardReady()
+    }
+
+    @Synchronized
+    fun onClientBoardLoaded(c: ClientSocket?) {
+        if (c == null || !isInGame) return
+        if (!isRoomActive || uniqueHumanClientCount() <= 1) {
+            Room.onBoardReady(c)
+            return
+        }
+        if (slotOf(c) < 0) return
+        Room.onClientBoardLoadedHooks(c)
+        onBomberActionAck(c)
     }
 
     @Synchronized

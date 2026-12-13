@@ -48,10 +48,19 @@ val PushMovableBoxReq = PKTHandler { c ->
     val targetY = Decode1
     val slotId = Decode1
 
-    Room.onMovableBoxPush(boxSeq, gridX, gridY, targetX, targetY, slotId)
-
     // 防御式消费: 若未来客户端追加字段，不让残留字节影响下一包解析
     if (readableBytes() > 0) {
         skipBytes(readableBytes())
     }
+
+    if (bnbemu.server.Lobby.isRoomActive) {
+        if (!Room.matchRunning || Room.gameOverSent || Room.uniqueClients.none { it === c }) {
+            return@PKTHandler
+        }
+    }
+    if (!Room.isValidActiveBoardCell(gridX, gridY) || !Room.isValidActiveBoardCell(targetX, targetY)) {
+        return@PKTHandler
+    }
+
+    Room.onMovableBoxPush(boxSeq, gridX, gridY, targetX, targetY, slotId)
 }
