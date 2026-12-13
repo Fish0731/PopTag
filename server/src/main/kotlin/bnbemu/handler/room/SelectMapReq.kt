@@ -20,8 +20,12 @@ internal fun localMapSeatLimit(mapId: Int): Int = when {
 }
 
 private fun localLegacyMapSeatLimit(name: String?): Int = when (name) {
+    "Desert01", "Desert04", "Desert05", "Forest12",
+    "Ice01", "Ice06", "Ocean18", "Village00",
     "Kart02", "Kart03", "Kart04", "Kart07", "Kart08", "Kart11", "Kart13" -> 4
-    "Kart14", "Kart15" -> 6
+    "Bula03", "Bula16", "Camp14", "Desert02", "Desert07",
+    "Forest00", "Ocean05", "Village10",
+    "Kart14", "Kart15",
     "Tomb09", "Tomb12", "Tomb14", "Tomb16" -> 6
     else -> 8
 }
@@ -49,7 +53,7 @@ internal fun fitLocalMapNpcSeats(mapId: Int) {
         slot.state = 0
         Room.BC(PracticeSlotReady(index, 2), bnbemu.packet.PracticeSlot114(index, slot.bomber.toInt()),
             bnbemu.packet.PracticeSetPlayer(index, slot.bomber.toInt()),
-            PracticeSlot103(index, true, 0, slot.npcDifficulty))
+            PracticeSlot103(index, true, Room.localNpcOwnerSlot(), slot.npcDifficulty))
     }
 }
 
@@ -95,6 +99,7 @@ val SelectMapReq = PKTHandler { c ->
         }
         println("SelectMapReq (legacy 2B) -> mapId: $map")
         Room.mapId = map
+        fitLocalMapNpcSeats(map)
         Room BC SelectMap(result = 0, themeId = 0, mapId = map)
         bnbemu.server.Lobby.broadcastRooms()
     } else if (readableBytes() >= 1) {

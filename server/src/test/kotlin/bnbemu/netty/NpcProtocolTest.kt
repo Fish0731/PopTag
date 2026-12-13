@@ -112,7 +112,7 @@ class NpcProtocolTest {
             }
             assertEquals(listOf(111,112,100,136), ops)
             assertTrue(channel.isActive)
-        } finally { Room.localGameMode = previous; channel.finishAndReleaseAll() }
+        } finally { Room.reset(); Room.localGameMode = previous; channel.finishAndReleaseAll() }
     }
 
     @Test fun npcCharacterAndDifficultyRequestUpdatesBothAndAcknowledgesOwner() {

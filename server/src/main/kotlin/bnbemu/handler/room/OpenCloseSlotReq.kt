@@ -100,7 +100,7 @@ val OpenCloseSlotReq = PKTHandler { c ->
                 val pkt104 = PracticeSlot104(slot = slotIdx)
                 val pkt105 = PracticeSetPlayer(slot = slotIdx, bomber = Room.localAiCharacter(slotIdx))
                 val pkt103 = if (Room.localGameMode == 16)
-                    PracticeSlot103(slotIdx, isAI = true, aiLevel = 0, flag = slot.npcDifficulty)
+                    PracticeSlot103(slotIdx, isAI = true, aiLevel = Room.localNpcOwnerSlot(), flag = slot.npcDifficulty)
                 else PracticeSlot103(slot = slotIdx, isAI = true, aiLevel = slot.AILevel, flag = 1)
 
                 if (Room.uniqueClients.any()) {

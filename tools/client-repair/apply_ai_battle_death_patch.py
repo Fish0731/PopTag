@@ -22,7 +22,9 @@ def build_hooks(va):
     emit('85c0');branch('85','human')
     emit('8b0d443c9900 85c9');branch('84','skip')
     emit('83b97005000010');branch('85','skip') # room mode == 16
-    emit('8bce');call(0x45fbfa) # encrypted m_faislot
+    emit('8bce');call(0x45fbfa) # isAI boolean (+0x4DC): 1 for AI, 0 for human/remote
+    emit('85c0');branch('84','skip')
+    emit('8bce');call(0x45fa37) # encrypted slot index (+0x4AC): 0..7
     emit('83f804');branch('8c','skip')
     emit('83f807');branch('8f','skip')
     emit('8b0d443c9900');call(0x68848d) # local map-script controller
@@ -53,14 +55,26 @@ def patch_bytes(original):
     if existing is not None:
         va = base + existing.VirtualAddress
         hooks, labels = build_hooks(va)
-        assert data[existing.PointerToRawData:existing.PointerToRawData+len(hooks)] == hooks, 'Different AI hook revision'
-        expected = b'\xe9'+struct.pack('<i',va-0x46db0b)+b'\x90'*5
-        offset = pe.get_offset_from_rva(0x46db06-base)
-        assert data[offset:offset+10] == expected, 'AI guard hook mismatch'
-        expected = b'\xe9'+struct.pack('<i',va+labels['append_death_cell']-0x46db4d)+b'\x90'*3
-        offset = pe.get_offset_from_rva(0x46db48-base)
-        assert data[offset:offset+8] == expected, 'AI coordinate hook mismatch'
-        return original
+        assert len(hooks) <= existing.SizeOfRawData, 'Existing .aidraft section too small'
+        guard_off = pe.get_offset_from_rva(0x46db06-base)
+        coord_off = pe.get_offset_from_rva(0x46db48-base)
+        expected_guard = b'\xe9'+struct.pack('<i',va-0x46db0b)+b'\x90'*5
+        expected_coord = b'\xe9'+struct.pack('<i',va+labels['append_death_cell']-0x46db4d)+b'\x90'*3
+        if (data[existing.PointerToRawData:existing.PointerToRawData+len(hooks)] == hooks
+                and data[guard_off:guard_off+10] == expected_guard
+                and data[coord_off:coord_off+8] == expected_coord):
+            return original
+        orig_guard = bytes.fromhex('85c074528b0dd43c9900')
+        orig_coord = bytes.fromhex('8d4dd4e8c8131e00')
+        assert data[guard_off:guard_off+10] in (orig_guard, expected_guard), 'AI guard hook mismatch'
+        assert (data[coord_off:coord_off+8] == orig_coord
+                or (data[coord_off] == 0xe9 and data[coord_off+5:coord_off+8] == b'\x90'*3)), 'AI coordinate hook mismatch'
+        data[guard_off:guard_off+10] = expected_guard
+        data[coord_off:coord_off+8] = expected_coord
+        end = existing.PointerToRawData + existing.SizeOfRawData
+        data[existing.PointerToRawData:end] = hooks + b'\0'*(existing.SizeOfRawData - len(hooks))
+        struct.pack_into('<I', data, existing.get_file_offset() + 8, len(hooks))
+        return bytes(data)
     hdr = pe.sections[-1].get_file_offset()+40
     assert hdr+40 <= pe.OPTIONAL_HEADER.SizeOfHeaders, 'No PE section header space'
     last = pe.sections[-1]

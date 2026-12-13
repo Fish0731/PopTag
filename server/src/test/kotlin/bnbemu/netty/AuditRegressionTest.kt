@@ -339,9 +339,12 @@ class AuditRegressionTest {
         Room.startGame(board15x13.key)
         hostOut.clear()
 
-        // AI slot 4 picks up gold (ignored) and airplane super-potion type=5 (recorded)
-        Room.recordBattlePickup(host, 4, 50, 76)
-        Room.recordBattlePickup(host, 4, 51, 5)
+        // AI slot 4 picks up Lucci coin (41, ignored), Ctrl needle (81, ignored), and non-Ctrl battle items (5, 76, 2)
+        Room.recordBattlePickup(host, 4, 50, 41)
+        Room.recordBattlePickup(host, 4, 51, 81)
+        Room.recordBattlePickup(host, 4, 52, 5)
+        Room.recordBattlePickup(host, 4, 53, 76)
+        Room.recordBattlePickup(host, 4, 54, 2)
 
         // Native apply_ai_battle_death_patch sends (col=14, row=3) via C154 action=5
         val deathReq = Unpooled.buffer()
@@ -354,16 +357,34 @@ class AuditRegressionTest {
             deathReq.release()
         }
 
-        val dropPkt = hostOut.singleOrNull { it.op == 183 }
-        assertNotNull(dropPkt, "AI death at col=14, row=3 must emit S183 BattleItemDrop")
-        val body = Unpooled.wrappedBuffer(dropPkt!!.body)
-        try {
-            assertEquals(600, body.Decode2)
-            assertEquals(5, body.Decode1, "Type 5 (super potion) eaten by NPC must drop on death")
-            assertEquals(3, body.Decode1, "S183 first coordinate byte must be row (3)")
-            assertEquals(14, body.Decode1, "S183 second coordinate byte must be col (14)")
-        } finally {
-            body.release()
+        val dropPkts = hostOut.filter { it.op == 173 }
+        assertEquals(3, dropPkts.size, "AI death must emit S173 scatter animation for all non-Ctrl items (5, 76, 2) and skip gold/Ctrl")
+        val decoded = dropPkts.map { pkt ->
+            val body = Unpooled.wrappedBuffer(pkt.body)
+            try {
+                val type = body.Decode1
+                val seq = body.Decode2
+                val srcX = body.Decode4
+                val srcY = body.Decode4
+                val row = body.Decode1
+                val col = body.Decode1
+                assertEquals(14 * 40, srcX, "S173 source pixel X must originate from death col=14")
+                assertEquals(3 * 40 + 39, srcY, "S173 source pixel Y must originate from death row=3")
+                listOf(seq, type, row, col)
+            } finally {
+                body.release()
+            }
+        }
+        assertEquals(listOf(600, 601, 602), decoded.map { it[0] })
+        assertEquals(listOf(5, 76, 2), decoded.map { it[1] })
+        val coords = decoded.map { it[3] to it[2] }
+        assertEquals(3, coords.toSet().size, "Dropped items must scatter to distinct cells")
+        val layout = bnbemu.server.LocalMapBattleCells.forBoard(board15x13.value.name)
+        coords.forEach { (col, row) ->
+            assertTrue(col in 0 until 15 && row in 0 until 13, "S183 row/col out of 15x13 bounds: col=$col, row=$row")
+            if (layout != null) {
+                assertTrue(bnbemu.server.BattleCell(col, row) in layout.openCells, "Drop ($col,$row) must land on open walkable cell")
+            }
         }
     }
 
@@ -760,5 +781,419 @@ class AuditRegressionTest {
         assertEquals(0, Room.slots[0].state.toInt() and FLAG_READY, "Host slot must not acquire FLAG_READY")
         assertTrue(hostOut.any { it.op == 304 }, "Host must still receive S304 AutoReadyResult")
         assertFalse(guestOut.any { it.op == 102 }, "Host 5-byte C84 must not broadcast S102")
+    }
+
+    @Test
+    fun `Ice06 and classic 4-seat or 6-seat maps clamp seats and keep battle NPC spawns in bounds`() {
+        val cap4Maps = listOf("Desert01", "Desert04", "Desert05", "Forest12", "Ice01", "Ice06", "Ocean18", "Village00")
+        val cap6Maps = listOf("Bula03", "Bula16", "Camp14", "Desert02", "Desert07", "Forest00", "Ocean05", "Village10")
+        cap4Maps.forEach { name ->
+            val id = mapIdTable.entries.first { it.value.name == name }.key
+            assertEquals(4, localMapSeatLimit(id), "$name must report seat limit 4")
+        }
+        cap6Maps.forEach { name ->
+            val id = mapIdTable.entries.first { it.value.name == name }.key
+            assertEquals(6, localMapSeatLimit(id), "$name must report seat limit 6")
+        }
+
+        val (host, hostOut) = makeClient(92701, "Ice06Host")
+        Lobby.join(host)
+        Lobby.createRoom(host, "Ice06Battle", "", 16)
+        val ice06 = mapIdTable.entries.first { it.value.name == "Ice06" }
+        Room.localGameMode = 16
+        Room.mapId = ice06.key
+        Room.themeId = ice06.value.themeId
+
+        // Enable only 2 NPCs in slots 4 and 5 (plus human slot 0 = 3 total <= 4)
+        for (i in 4..7) {
+            Room.slots[i].isAI = i in 4..5
+            Room.slots[i].state = if (Room.slots[i].isAI) 0 else FLAG_CLOSED
+        }
+        hostOut.clear()
+        launchLocalMatch(host, ice06.key, ice06.value.themeId, replenish = false)
+        val mapInfo = hostOut.single { it.op == 112 }
+        val buf = Unpooled.wrappedBuffer(mapInfo.body)
+        try {
+            buf.Decode4; buf.Decode2; buf.DecodeCipherStr; buf.Decode4; buf.Decode1; buf.Decode1
+            val slotCount = buf.Decode1
+            assertEquals(3, slotCount, "Human + 2 NPCs must all remain active on Ice06")
+            val spawns = (0 until slotCount).map {
+                val slot = buf.Decode1
+                val spawn = buf.Decode1
+                buf.Decode1; buf.Decode1; buf.Decode1; buf.Decode4; buf.Decode4; buf.Decode4
+                slot to spawn
+            }
+            assertEquals(listOf(0, 4, 5), spawns.map { it.first })
+            assertTrue(spawns.all { it.second in 0..3 }, "All Ice06 spawns must be < capacity 4, got $spawns")
+            assertEquals(3, spawns.map { it.second }.distinct().size, "Ice06 spawns must be distinct")
+        } finally {
+            buf.release()
+        }
+
+        // With all 4 NPCs active + 1 human (5 > 4), fitLocalMapNpcSeats trims down to 4 total
+        Room.endGame()
+        for (i in 4..7) {
+            Room.slots[i].isAI = true
+            Room.slots[i].state = 0
+        }
+        fitLocalMapNpcSeats(ice06.key)
+        val activeAfterFit = Room.slots.indices.filter { Room.slots[it].user != null || Room.slots[it].isAI }
+        assertEquals(4, activeAfterFit.size, "Ice06 must trim 4 NPCs + 1 human down to 4 seats")
+    }
+
+    @Test
+    fun `Ice06 battle NPC pickup via EatItemReq and AI death via C154 emits S183 BattleItemDrop`() {
+        val (host, hostOut) = makeClient(92801, "IceDropHost")
+        Lobby.join(host)
+        Lobby.createRoom(host, "IceDropRoom", "", 16)
+        val ice06 = mapIdTable.entries.first { it.value.name == "Ice06" }
+        Room.localGameMode = 16
+        Room.mapId = ice06.key
+        Room.themeId = ice06.value.themeId
+        for (i in 4..7) {
+            Room.slots[i].isAI = i in 4..5
+            Room.slots[i].state = if (Room.slots[i].isAI) 0 else FLAG_CLOSED
+        }
+        Room.startGame(ice06.key)
+        hostOut.clear()
+
+        // AI slot 5 eats non-Ctrl items (type=2 Roller, type=76 RedDevil, type=26 Owl) and Ctrl items (type=81 Niddle, type=84 Spring, type=125 Banana1)
+        listOf(
+            42 to 2,
+            43 to 81,
+            44 to 76,
+            45 to 84,
+            46 to 26,
+            47 to 125
+        ).forEachIndexed { idx, (seq, type) ->
+            val eatBuf = Unpooled.buffer()
+            try {
+                SendPacketBase(eatBuf, 3).apply {
+                    Encode1(5); Encode1(idx + 1); Encode1(0); Encode2(seq); Encode1(type)
+                    Encode4(0); Encode4(0); Encode4(0); EncodeStr("")
+                }
+                with(EatItemReq) { eatBuf.handle(host) }
+            } finally {
+                eatBuf.release()
+            }
+        }
+
+        // Host controller sends C154 action=5 with AI slot 5 death cell (col=8, row=10)
+        hostOut.clear()
+        val deathBuf = Unpooled.buffer()
+        try {
+            SendPacketBase(deathBuf, 3).apply {
+                Encode2(5); Encode2(5); Encode2(8); Encode2(10)
+            }
+            with(BoxItemSpawnReport) { deathBuf.handle(host) }
+        } finally {
+            deathBuf.release()
+        }
+
+        val dropPkts = hostOut.filter { it.op == 173 }
+        assertEquals(3, dropPkts.size, "Killing NPC on Ice06 must emit S173 scatter animation for all non-Ctrl items and exclude Ctrl items")
+        val iceOpen = requireNotNull(bnbemu.server.LocalMapBattleCells.forBoard("Ice06")).openCells.toSet()
+        val dropped = dropPkts.map { pkt ->
+            val body = Unpooled.wrappedBuffer(pkt.body)
+            try {
+                val type = body.Decode1
+                val seq = body.Decode2
+                val srcX = body.Decode4
+                val srcY = body.Decode4
+                val row = body.Decode1
+                val col = body.Decode1
+                assertTrue(seq in 600..999)
+                assertEquals(8 * 40, srcX)
+                assertEquals(10 * 40 + 39, srcY)
+                assertTrue(bnbemu.server.BattleCell(col, row) in iceOpen, "Drop on Ice06 ($col,$row) must avoid walls/unbroken boxes")
+                type to (col to row)
+            } finally {
+                body.release()
+            }
+        }
+        assertEquals(listOf(2, 76, 26), dropped.map { it.first })
+        assertEquals(3, dropped.map { it.second }.toSet().size, "Ice06 scattered drops must occupy distinct cells")
+    }
+
+    @Test
+    fun `multiplayer battle mode 16 PracticeSlot103 uses migrated hostSlot as ownerSlot`() {
+        val (host, _) = makeClient(92901, "MpOwnerHost")
+        val (guest, guestOut) = makeClient(92902, "MpOwnerGuest")
+        Lobby.join(host)
+        Lobby.join(guest)
+        Lobby.createRoom(host, "MpOwnerBattle", "", 16)
+        Lobby.joinRoom(guest, Lobby.ROOM_NO, Lobby.ROOM_KEY, "")
+        Room.slots[4].isAI = true
+        Room.slots[5].isAI = true
+        Room.startGame(Room.mapId)
+        Lobby.setInGame(true)
+        Lobby.leaveRoom(host, isDisconnect = false)
+        assertEquals(1, Lobby.hostSlot)
+
+        guestOut.clear()
+        Lobby.sendPostMatchRoomSnapshot(guest)
+        val ai103 = guestOut.filter { it.op == 103 }.map { sent ->
+            val b = Unpooled.wrappedBuffer(sent.body)
+            try { Triple(b.Decode2, b.Decode1, b.Decode2) } finally { b.release() }
+        }
+        assertTrue(ai103.isNotEmpty(), "Snapshot must emit PracticeSlot103 for battle AI slots")
+        assertTrue(ai103.all { it.third == 1 }, "Mode 16 S103 must pass migrated hostSlot=1 as ownerSlot, got $ai103")
+
+        // Closing and reopening slot 6 as new host (slot 1) must also emit ownerSlot=1
+        Room.endGame()
+        Lobby.setInGame(false)
+        guestOut.clear()
+        val openBuf = Unpooled.buffer()
+        try {
+            SendPacketBase(openBuf, 3).apply { Encode1((6 shl 4) or 0) }
+            with(OpenCloseSlotReq) { openBuf.handle(guest) }
+        } finally {
+            openBuf.release()
+        }
+        val opened103 = guestOut.filter { it.op == 103 }.map { sent ->
+            val b = Unpooled.wrappedBuffer(sent.body)
+            try { Triple(b.Decode2, b.Decode1, b.Decode2) } finally { b.release() }
+        }
+        assertEquals(listOf(Triple(6, 1, 1)), opened103)
+    }
+
+    @Test
+    fun `UdpRelay disambiguates multiple clients behind the same Symmetric NAT or CGNAT IP`() {
+        val (natA, _) = makeClient(93001, "SameNatA")
+        val (peerB, _) = makeClient(93002, "RemoteB")
+        val (natC, _) = makeClient(93003, "SameNatC")
+        try {
+            Room.reset()
+            Room.slots[0].apply { user = natA.users[0]; isAI = false }
+            Room.slots[1].apply { user = peerB.users[0]; isAI = false }
+            Room.slots[2].apply { user = natC.users[0]; isAI = false }
+            UdpPeers.register(93001, InetSocketAddress("203.0.113.55", 51001), emptyList())
+            UdpPeers.register(93002, InetSocketAddress("198.51.100.20", 52001), emptyList())
+            UdpPeers.register(93003, InetSocketAddress("203.0.113.55", 51002), emptyList())
+
+            // Without P2P payload, two Symmetric NAT peers at 203.0.113.55 cannot be told apart.
+            val symA = InetSocketAddress("203.0.113.55", 61001)
+            val symC = InetSocketAddress("203.0.113.55", 61002)
+            assertEquals(-1, UdpRelay.slotOfSender(1, symA, null))
+
+            // With P2P [0x01, senderSlot, ...], both same-IP senders resolve cleanly without dropping.
+            val pktA = Unpooled.wrappedBuffer(byteArrayOf(0x01, 0x00, 0x10, 0x20))
+            val pktC = Unpooled.wrappedBuffer(byteArrayOf(0x01, 0x02, 0x10, 0x20))
+            val spoof = Unpooled.wrappedBuffer(byteArrayOf(0x01, 0x00, 0x10, 0x20))
+            val ping = Unpooled.wrappedBuffer(byteArrayOf(0x00, 0x00, 0x01))
+            try {
+                assertEquals(0, UdpRelay.slotOfSender(1, symA, pktA))
+                assertEquals(2, UdpRelay.slotOfSender(1, symC, pktC))
+                // Unrelated IP claiming slot 0 must be rejected.
+                assertEquals(-1, UdpRelay.slotOfSender(1, InetSocketAddress("192.0.2.99", 61001), spoof))
+
+                // Once RelayHandler learns the channelReturn pinhole, control packets (0x00) also resolve.
+                UdpRelay.recordReturn(1, 0, 93001, symA)
+                UdpRelay.recordReturn(1, 2, 93003, symC)
+                assertEquals(0, UdpRelay.slotOfSender(1, symA, ping))
+                assertEquals(2, UdpRelay.slotOfSender(1, symC, ping))
+                assertEquals(symA, UdpRelay.addrOfSlot(1, 0))
+                assertEquals(symC, UdpRelay.addrOfSlot(1, 2))
+            } finally {
+                pktA.release(); pktC.release(); spoof.release(); ping.release()
+            }
+        } finally {
+            UdpRelay.clearUser(93001); UdpRelay.clearUser(93002); UdpRelay.clearUser(93003)
+        }
+    }
+
+    @Test
+    fun `SelectBomberReq blocks cross-slot writes and unlocks client wait state on rejection`() {
+        val (host, hostOut) = makeClient(93101, "BomberHost")
+        val (guest, guestOut) = makeClient(93102, "BomberGuest")
+        Lobby.join(host)
+        Lobby.join(guest)
+        Lobby.createRoom(host, "BomberLockTest", "", 0)
+        Lobby.joinRoom(guest, Lobby.ROOM_NO, Lobby.ROOM_KEY, "")
+
+        val origHostBomber = Room.slots[0].bomber.toInt()
+        val origGuestBomber = Room.slots[1].bomber.toInt()
+        val origGuestUserBomber = guest.users[0].selectedBomber
+
+        // Even if slot 0 were temporarily empty, guest must not mutate slot 0 via c.users[0].
+        Room.slots[0].user = null
+        guestOut.clear(); hostOut.clear()
+        val crossBuf = Unpooled.buffer()
+        try {
+            SendPacketBase(crossBuf, 3).apply { Encode1(0); Encode1(3) }
+            with(bnbemu.handler.room.SelectBomberReq) { crossBuf.handle(guest) }
+        } finally {
+            crossBuf.release()
+        }
+        assertEquals(origHostBomber, Room.slots[0].bomber.toInt())
+        assertEquals(origGuestUserBomber, guest.users[0].selectedBomber)
+        val unlockCross = guestOut.singleOrNull { it.op == 105 }
+        assertNotNull(unlockCross, "Rejected cross-slot SelectBomberReq must still emit S105 wait-lock clear")
+        val ub1 = Unpooled.wrappedBuffer(unlockCross!!.body)
+        try {
+            assertEquals(0, ub1.Decode1); assertEquals(origHostBomber, ub1.Decode1)
+        } finally { ub1.release() }
+
+        // Invalid character id must also preserve slot and emit S105 unlock.
+        Room.slots[0].user = host.users[0]
+        guestOut.clear()
+        val invalidBuf = Unpooled.buffer()
+        try {
+            SendPacketBase(invalidBuf, 3).apply { Encode1(1); Encode1(99) }
+            with(bnbemu.handler.room.SelectBomberReq) { invalidBuf.handle(guest) }
+        } finally {
+            invalidBuf.release()
+        }
+        assertEquals(origGuestBomber, Room.slots[1].bomber.toInt())
+        val unlockInvalid = guestOut.singleOrNull { it.op == 105 }
+        assertNotNull(unlockInvalid, "Invalid character SelectBomberReq must emit S105 wait-lock clear")
+    }
+
+    @Test
+    fun `SetBomberEventReq and EatItemReq enforce room lifecycle, ownership, and board bounds`() {
+        val (host, hostOut) = makeClient(93201, "GuardHost")
+        val (guest, guestOut) = makeClient(93202, "GuardGuest")
+        Lobby.join(host)
+        Lobby.join(guest)
+        Lobby.createRoom(host, "GuardBattle", "", 16)
+        Lobby.joinRoom(guest, Lobby.ROOM_NO, Lobby.ROOM_KEY, "")
+        val ice06 = mapIdTable.entries.first { it.value.name == "Ice06" }
+        Room.mapId = ice06.key
+        Room.slots[4].isAI = true
+
+        // Pre-match (not started): bomb placement and item pickup must be rejected.
+        hostOut.clear(); guestOut.clear()
+        val preBomb = Unpooled.buffer()
+        try {
+            SendPacketBase(preBomb, 3).apply {
+                Encode2(0); Encode1(0); Encode4(1); Encode1(2); Encode1(2); Encode1(0); Encode1(2)
+            }
+            with(bnbemu.handler.room.SetBomberEventReq) { preBomb.handle(host) }
+        } finally { preBomb.release() }
+        assertTrue(hostOut.none { it.op == 139 }, "Pre-match SetBomberEventReq must be ignored")
+
+        // Start match: guest cannot spoof host slot 0 or AI slot 4; out-of-bounds cell on Ice06 (15x13) must fail.
+        Room.startGame(ice06.key)
+        Lobby.setInGame(true)
+        Room.slots[0].gridX = 1; Room.slots[0].gridY = 1
+        hostOut.clear(); guestOut.clear()
+
+        val spoofBomb = Unpooled.buffer()
+        try {
+            SendPacketBase(spoofBomb, 3).apply {
+                Encode2(0); Encode1(0); Encode4(77); Encode1(5); Encode1(5); Encode1(0); Encode1(2)
+            }
+            with(bnbemu.handler.room.SetBomberEventReq) { spoofBomb.handle(guest) }
+        } finally { spoofBomb.release() }
+        assertEquals(1, Room.slots[0].gridX)
+        assertTrue(hostOut.none { it.op == 139 }, "Guest must not spoof host bomb")
+
+        val oobEat = Unpooled.buffer()
+        try {
+            SendPacketBase(oobEat, 3).apply {
+                Encode1(4); Encode1(13); Encode1(2); Encode2(99); Encode1(2) // row=13 >= height 13 on Ice06
+                Encode4(0); Encode4(0); Encode4(0); EncodeStr("")
+            }
+            with(EatItemReq) { oobEat.handle(host) }
+        } finally { oobEat.release() }
+        assertTrue(hostOut.none { it.op == 143 }, "Out-of-bounds EatItemReq must not broadcast")
+
+        val spoofAiEat = Unpooled.buffer()
+        try {
+            SendPacketBase(spoofAiEat, 3).apply {
+                Encode1(4); Encode1(5); Encode1(5); Encode2(88); Encode1(2)
+                Encode4(0); Encode4(0); Encode4(0); EncodeStr("")
+            }
+            with(EatItemReq) { spoofAiEat.handle(guest) }
+        } finally { spoofAiEat.release() }
+        assertTrue(hostOut.none { it.op == 143 }, "Non-controller guest must not spoof AI EatItemReq")
+    }
+
+    @Test
+    fun `DestroyBoxReq decodes row before col and unlocks broken box cells on 15x13 maps`() {
+        val (host, hostOut) = makeClient(93301, "BoxCoordHost")
+        Lobby.join(host)
+        Lobby.createRoom(host, "BoxCoordBattle", "", 16)
+        val board15x13 = mapIdTable.entries.first { entry ->
+            LocalMapBounds.forBoard(entry.value.name) == LocalMapBounds(15, 13) &&
+                (LocalMapBattleCells.forBoard(entry.value.name)?.boxCells?.any { it.x >= 13 } == true)
+        }
+        val layout = requireNotNull(LocalMapBattleCells.forBoard(board15x13.value.name))
+        val targetBox = layout.boxCells.first { it.x >= 13 }
+
+        Room.localGameMode = 16
+        Room.mapId = board15x13.key
+        Room.slots[4].isAI = true
+        Room.startGame(board15x13.key)
+
+        // Occupy every initially open cell via BoxItemSpawnReport action=4 so only the broken box is free.
+        layout.openCells.chunked(64).forEach { chunk ->
+            val spawnBuf = Unpooled.buffer()
+            try {
+                SendPacketBase(spawnBuf, 3).apply {
+                    Encode2(0); Encode2(4); Encode2(0); Encode2(chunk.size)
+                    chunk.forEachIndexed { i, cell ->
+                        Encode2(10 + i); Encode2(cell.y); Encode2(cell.x); Encode1(1)
+                    }
+                }
+                with(BoxItemSpawnReport) { spawnBuf.handle(host) }
+            } finally { spawnBuf.release() }
+        }
+
+        // DestroyBoxReq wire order from CA.exe 0x00477044 -> 0x0054CE36 is (row, col, slotId, nextBoxState).
+        val destroyBuf = Unpooled.buffer()
+        try {
+            SendPacketBase(destroyBuf, 3).apply {
+                Encode1(targetBox.y)
+                Encode1(targetBox.x)
+                Encode1(0)
+                Encode2(0xFFFF)
+            }
+            with(DestroyBoxReq) { destroyBuf.handle(host) }
+        } finally { destroyBuf.release() }
+
+        Room.recordBattlePickup(host, 4, 90, 2)
+        hostOut.clear()
+        val deathBuf = Unpooled.buffer()
+        try {
+            SendPacketBase(deathBuf, 3).apply { Encode2(4); Encode2(5); Encode2(5); Encode2(5) }
+            with(BoxItemSpawnReport) { deathBuf.handle(host) }
+        } finally { deathBuf.release() }
+
+        val drop = hostOut.single { it.op == 173 }
+        val body = Unpooled.wrappedBuffer(drop.body)
+        try {
+            assertEquals(2, body.Decode1)
+            assertEquals(600, body.Decode2)
+            assertEquals(5 * 40, body.Decode4)
+            assertEquals(5 * 40 + 39, body.Decode4)
+            assertEquals(targetBox.y, body.Decode1, "Dropped item must land on the destroyed box row")
+            assertEquals(targetBox.x, body.Decode1, "Dropped item must land on the destroyed box col >= 13")
+        } finally { body.release() }
+    }
+
+    @Test
+    fun `BoxItemSpawnReport ignores truncated payloads without throwing`() {
+        val (host, _) = makeClient(93401, "TruncatedHost")
+        Lobby.join(host)
+        Lobby.createRoom(host, "TruncatedReport", "", 16)
+        Room.startGame(Room.mapId)
+
+        val cases = listOf(
+            byteArrayOf(0x00, 0x00), // < 4B header
+            byteArrayOf(0x00, 0x00, 0x04, 0x00), // action=4 missing slotId/count
+            byteArrayOf(0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x03, 0x00, 0x01, 0x00, 0x02, 0x00), // count=3 truncated
+            byteArrayOf(0x00, 0x00, 0x01, 0x00, 0x11, 0x22), // action=1 truncated
+            byteArrayOf(0x00, 0x00, 0x00, 0x00, 0x11), // action=0 truncated
+            byteArrayOf(0x04, 0x00, 0x05, 0x00, 0x05, 0x00) // action=5 trailing 2B (not 0 or 4)
+        )
+        cases.forEach { raw ->
+            val buf = Unpooled.wrappedBuffer(raw)
+            try {
+                assertDoesNotThrow {
+                    with(BoxItemSpawnReport) { buf.handle(host) }
+                }
+            } finally { buf.release() }
+        }
     }
 }

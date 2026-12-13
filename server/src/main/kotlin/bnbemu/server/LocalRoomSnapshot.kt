@@ -30,7 +30,7 @@ fun sendLocalRoomSnapshot(c: ClientSocket, includeInventory: Boolean = true) {
             c.send(PracticeSlot114(index, slot.bomber.toInt()), PracticeSlot104(index, slot.user?.let { slot.color.toInt() }))
             c.send(PracticeSetPlayer(index, slot.bomber.toInt()))
             if (slot.isAI) c.send(PracticeSlot103(index, true,
-                if (Room.localGameMode == 16) 0 else slot.AILevel,
+                if (Room.localGameMode == 16) Room.localNpcOwnerSlot() else slot.AILevel,
                 if (Room.localGameMode == 16) slot.npcDifficulty else 1))
             if (!slot.isAI && (Lobby.isRoomActive || (Room.localGameMode == 14 && (slot.state.toInt() and FLAG_READY) != 0))) {
                 c.send(bnbemu.packet.room.SlotMeta(index, slot.meta.copyOf()))
