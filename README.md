@@ -4,7 +4,7 @@
 
 ## 游玩与更新
 
-在 [最新 Release](https://github.com/Fish0731/PopTag/releases/latest) 下载 `PopTag-2010-LAN-Local-20261213.7z`，完整解压后双击 `Start.cmd`，结束时运行 `Stop.cmd`。整合包含 Java 21，无需 Maven。不能同时运行两份本地服务端。已有启动器的玩家也可以直接检查更新。
+在 [最新 Release](https://github.com/Fish0731/PopTag/releases/latest) 下载 `PopTag-2010-LAN-Local-20261217.7z`，完整解压后双击 `Start.cmd`，结束时运行 `Stop.cmd`。整合包含 Java 21，无需 Maven。不能同时运行两份本地服务端。已有启动器的玩家也可以直接检查更新。
 
 需要把客户端连到局域网或公网服务器时，双击 `client\改服务器地址.cmd`，按提示输入目标 IP；首次修改自动备份原文件，支持 `-Restore` 一键还原。
 
@@ -13,6 +13,14 @@
 更新前备份旧版 `server/data/local-accounts`，关闭旧版后，将自己的该目录复制到新版同一路径。发布包仅附“潜在游鱼”一条展示历史，不附带作者账号的金币、经验、装备或登录缓存；历史列表不代表在线状态。
 
 ## 最近更新
+
+### [v2026.12.17 · 怪物切关、激战与联机修复](https://github.com/Fish0731/PopTag/releases/tag/v2026.12.17-battlefix2)
+
+[PR #11](https://github.com/Fish0731/PopTag/pull/11) 已合入本版。完整包和启动器组件同步更新，服务端通过 343 项测试（未运行 PassportTest）。
+
+- 修复怪物模式切关后可放水泡数量减少、激战 NPC 误掉坐骑的问题。
+- 修正僵尸模式解药的刷新位置，避免与水泡或可推箱子重叠。
+- 多人对局等待全员加载完成后再开始，修复同机双人动作重复广播，并加强房间容量和玩家槽位校验。
 
 ### v2026.12.13 · 激战与联机修复
 
