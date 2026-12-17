@@ -114,11 +114,11 @@ object Room {
     private fun spawnZombieMedicine(x: Int, y: Int, previous: ZombieMedicine? = null): Boolean {
         val name = bnbemu.handler.room.mapIdTable[activeMapId]?.name ?: return false
         val occupied = synchronized(bombs) {
-            bombs.map { ZombieMedicineCells.Cell(it.gridX, it.gridY) }.toMutableSet()
+            bombs.map { ZombieMedicineCells.Cell(it.gridY, it.gridX) }.toMutableSet()
         }
         movableBoxes.values.forEach {
-            occupied.add(ZombieMedicineCells.Cell(it.gridX, it.gridY))
-            occupied.add(ZombieMedicineCells.Cell(it.targetX, it.targetY))
+            occupied.add(ZombieMedicineCells.Cell(it.gridY, it.gridX))
+            occupied.add(ZombieMedicineCells.Cell(it.targetY, it.targetX))
         }
         val lastCell = previous?.let { ZombieMedicineCells.Cell(it.x, it.y) }
         val cell = ZombieMedicineCells.choose(name, x, y, occupied + listOfNotNull(lastCell))
@@ -352,6 +352,8 @@ object Room {
             }
     }
     @Volatile private var monsterControlGranted = false
+    internal fun isMonsterControlActive(): Boolean =
+        localGameMode == 14 && matchRunning && !monsterBoardLoadPending && !monsterTransitionPending && monsterControlGranted
     private val releasedMonsterObjects = ConcurrentHashMap.newKeySet<Int>()
     private val frozenMonsterObjects = ConcurrentHashMap.newKeySet<Int>()
     private val shrunkenMonsterObjects = ConcurrentHashMap.newKeySet<Int>()
@@ -571,6 +573,18 @@ object Room {
                     bombs.removeAll(impactFused.toSet())
                 }
                 BC(SetBombStateBatch(impactFused.map { it.id }))
+            }
+        }
+    }
+
+    @Synchronized internal fun onClientBoardLoadedHooks(loadedClient: ClientSocket) {
+        queueZombieSeed(loadedClient)
+        if (isEN && matchRunning && !gameOverSent && localGameMode == 16) {
+            if (battleAirplaneStartedNanos == null) {
+                battleAirplaneStartedNanos = System.nanoTime()
+            }
+            if (loadedClient in uniqueClients && battleAirplaneLoadedClients.add(loadedClient)) {
+                loadedClient.send(BattleAirplaneConfig())
             }
         }
     }
@@ -1694,12 +1708,16 @@ object Room {
     // 座位上有人 (人类玩家或 AI)：这是"能不能参战"的判据, 只看座位占用, 不看本局死活。
     internal fun Slot.hasSeat(): Boolean = user != null || isAI
 
-    internal fun canControlInGameSlot(client: ClientSocket, slotId: Int): Boolean {
-        if (gameOverSent || returnToRoomPending || monsterTransitionPending) return false
-        if (Lobby.isRoomActive && !matchRunning) return false
+    internal fun ownsInGameSlot(client: ClientSocket, slotId: Int): Boolean {
         val slot = slots.getOrNull(slotId) ?: return false
         if (!slot.hasSeat()) return false
         return (!slot.isAI && slot.user?.c === client) || (slot.isAI && isAuthoritativeController(client))
+    }
+
+    internal fun canControlInGameSlot(client: ClientSocket, slotId: Int): Boolean {
+        if (gameOverSent || returnToRoomPending || monsterTransitionPending) return false
+        if (Lobby.isRoomActive && !matchRunning) return false
+        return ownsInGameSlot(client, slotId)
     }
 
     internal fun isValidActiveBoardCell(row: Int, column: Int): Boolean {

@@ -35,12 +35,14 @@ internal class LocalBattleDrops {
     }
     companion object {
         /**
-         * Returns true for passive upgrades, buffs/debuffs, and mounts from `Attr/ItemAttr`
-         * that an NPC can eat and drop upon death in Battle Mode.
-         * Explicitly excludes all Ctrl-usable active items (`f[1] > 0`: types 79..91, 93..133)
-         * as well as Lucci/Exp/Treasure/Event/Reward/Special mode tokens.
+         * Returns true for passive stat upgrades and buffs/debuffs from `Attr/ItemAttr`
+         * (`f[1] == 0 && f[2] == 1`) that an NPC can eat and drop upon death in Battle Mode.
+         * Explicitly excludes:
+         * - Mount / ride consumables (`f[2] == 2`: types 25..37, e.g. Airship, Owl, Turtle, Kart, Tank, Larva)
+         * - Ctrl-usable active items (`f[1] > 0`: types 79..91, 93..133)
+         * - Lucci/Exp/Treasure/Event/Reward/Special mode tokens.
          */
         fun isDroppableType(type: Int): Boolean =
-            type in 0..11 || type in 25..37 || type == 76 || type == 77 || type == 78 || type == 92
+            type in 0..11 || type == 76 || type == 77 || type == 78 || type == 92
     }
 }

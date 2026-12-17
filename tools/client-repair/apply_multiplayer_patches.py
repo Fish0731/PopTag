@@ -12,6 +12,9 @@ Patches applied (idempotent, verifies expected bytes before patching):
   6. 0x00553F43 -> 0x00B95600: Restore [ecx+0x311C]=1 on op 136 (GameBoardPeers) after MonsterNextBoard.
   7. 0x0054FC73 -> 0x00B95620: Preserve CRoomMgr slot [+0x50/+0x54/+0x60] across GameResult (op 150)
      in Monster Mode (0x0E) so Stage 2/3 retains team/ally/rescue state.
+  8. 0x00B95F00: Call CGameStage::InitGameMsgCache (0x00547B58) after MonsterNextBoard (0x0054CF5F)
+     in Monster Mode (0x0E) so CGameMsgCache queues and m_pendingBombs[0..7] ([CGameStage+0x3050])
+     reset to 0 cleanly on Stage 2/3 just like Stage 1 startup (0x00555A6A).
 
 Usage:
   python apply_multiplayer_patches.py <path/to/CA.exe> [--check]
@@ -302,6 +305,28 @@ def patch_ca_exe(path: pathlib.Path, check_only: bool = False) -> None:
         b"\xE9" + p32(0x00B95620 - (0x0054FC73 + 5)),
         check_only,
     )
+
+    # 8. Reset CGameMsgCache / m_pendingBombs[0..7] ([CGameStage+0x3050]) on MonsterNextBoard (0x00B95F00)
+    orig_5f00 = (
+        b"\xE8" + p32(0x0054CF5F - (0x00B95F00 + 5))
+        + bytes([0x60, 0xA1, 0x44, 0x3C, 0x99, 0x00, 0x83, 0xB8, 0x70, 0x05, 0x00, 0x00, 0x0E, 0x75, 0x09])
+        + bytes([0x6A, 0x00, 0x8B, 0xCE])
+        + b"\xE8" + p32(0x00555688 - (0x00B95F18 + 5))
+        + bytes([0x61])
+        + b"\xE9" + p32(0x00558622 - (0x00B95F1E + 5))
+        + bytes(7)
+    )
+    rep_5f00 = (
+        b"\xE8" + p32(0x0054CF5F - (0x00B95F00 + 5))
+        + bytes([0x60, 0xA1, 0x44, 0x3C, 0x99, 0x00, 0x83, 0xB8, 0x70, 0x05, 0x00, 0x00, 0x0E, 0x75, 0x10])
+        + bytes([0x8B, 0xCE])
+        + b"\xE8" + p32(0x00547B58 - (0x00B95F16 + 5))
+        + bytes([0x6A, 0x00, 0x8B, 0xCE])
+        + b"\xE8" + p32(0x00555688 - (0x00B95F1F + 5))
+        + bytes([0x61])
+        + b"\xE9" + p32(0x00558622 - (0x00B95F25 + 5))
+    )
+    changed |= apply_patch(data, "MonsterStage2MsgCacheReset (0x00B95F00)", 0x6E1F00, orig_5f00, rep_5f00, check_only)
 
     if not check_only and changed:
         backup = path.with_suffix(".exe.pre-mp.bak")

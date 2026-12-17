@@ -17,7 +17,8 @@ val SelectColorReq = PKTHandler { c ->
     val slotIdx = (data shr 4) and 0x0F
     val colorIdx = data and 0x0F
 
-    if (!bnbemu.server.Lobby.canSelectColor(c, slotIdx)) {
+    val coopLocked = Room.localGameMode == 14 || Room.localGameMode == 16
+    if (!bnbemu.server.Lobby.canSelectColor(c, slotIdx) || colorIdx !in 0..8 || coopLocked) {
         if (slotIdx in Room.slots.indices && c.ch?.isActive == true) {
             c send SelectColor(slot = slotIdx, color = Room.slots[slotIdx].color.toInt())
         }

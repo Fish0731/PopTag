@@ -7,7 +7,7 @@ import bnbemu.packet.room.SelectMap
 /** Restore the existing room after op155; never recreate its selected NPCs. */
 fun sendLocalRoomSnapshot(c: ClientSocket, includeInventory: Boolean = true) {
     if (Lobby.isRoomActive && Lobby.uniqueHumanClientCount() > 1 && Lobby.isInRoom(c)) {
-        Lobby.sendPostMatchRoomSnapshot(c)
+        Lobby.sendPostMatchRoomSnapshot(c, includeInventory)
         return
     }
     val firstSlot = Room.slots.indexOfFirst { it.user?.c === c }.takeIf { it >= 0 } ?: 0

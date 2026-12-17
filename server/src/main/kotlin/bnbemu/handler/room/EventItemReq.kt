@@ -13,13 +13,18 @@ import bnbemu.server.Room
 // 4) CA.exe 0x00549DDF: 局内道具/特殊事件上报 (action=10)
 // 载荷: Encode1(slotId) + Encode4(token) + Encode1(action) + Encode4(param) = 10 字节
 val EventItemReq = PKTHandler { c ->
+    if (readableBytes() < 10) {
+        skipBytes(readableBytes())
+        return@PKTHandler
+    }
     val slotId = Decode1
     val token = Decode4
     val action = Decode1
     val param = Decode4
+    if (readableBytes() > 0) skipBytes(readableBytes())
 
     if (slotId == 0xFF && action == 0 && param == -1 && c.users.any { it.id == token }) {
-        Room.onBoardReady(c)
+        bnbemu.server.Lobby.onClientBoardLoaded(c)
     }
     Room.onEventItem(slotId, token, action, param)
 }

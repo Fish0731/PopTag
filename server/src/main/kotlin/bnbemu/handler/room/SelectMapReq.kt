@@ -70,8 +70,9 @@ val SelectMapReq = PKTHandler { c ->
         }
         val requestedTheme = Decode2
         val requestedMap = Decode4
-        if (mapIdTable[requestedMap]?.allowedIn(Room.localGameMode) == false) {
-            c.send(SelectMap(themeId = Room.themeId, mapId = Room.mapId))
+        val targetMap = mapIdTable[requestedMap]
+        if (targetMap == null || !targetMap.allowedIn(Room.localGameMode)) {
+            if (c.ch?.isActive == true) c.send(SelectMap(themeId = Room.themeId, mapId = Room.mapId))
             return@PKTHandler
         }
         val campaignEntry = if (Room.localGameMode == 14 &&
@@ -93,8 +94,9 @@ val SelectMapReq = PKTHandler { c ->
             return@PKTHandler
         }
         val map = Decode2
-        if (mapIdTable[map]?.allowedIn(Room.localGameMode) == false) {
-            c.send(SelectMap(themeId = Room.themeId, mapId = Room.mapId))
+        val targetMap = mapIdTable[map]
+        if (targetMap == null || !targetMap.allowedIn(Room.localGameMode)) {
+            if (c.ch?.isActive == true) c.send(SelectMap(themeId = Room.themeId, mapId = Room.mapId))
             return@PKTHandler
         }
         println("SelectMapReq (legacy 2B) -> mapId: $map")

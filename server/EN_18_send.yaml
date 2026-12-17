@@ -129,6 +129,8 @@ GameStartMapInfo: 112
 PracticeBoard: 136
 # 局内 AI/角色事件回显 (S→C op 139): 对每个 C→S op 106 回一个, 载荷由 op 106 字段生成
 SetBomberEvent: 139
+# 局内水泡请求取消/回滚 (S→C op 140, CA.exe 0x0054A596): 移除待确认水泡并扣减 m_pendingBombs[slot]
+CancelBomberEvent: 140
 PracticeUserInventory: 198
 PracticeUnk198: 198
 PracticeUnk423: 423

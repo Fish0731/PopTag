@@ -857,7 +857,8 @@ class AuditRegressionTest {
         Room.startGame(ice06.key)
         hostOut.clear()
 
-        // AI slot 5 eats non-Ctrl items (type=2 Roller, type=76 RedDevil, type=26 Owl) and Ctrl items (type=81 Niddle, type=84 Spring, type=125 Banana1)
+        // AI slot 5 eats passive items (type=2 Roller, type=76 RedDevil), a mount (type=26 Owl, must NOT drop),
+        // and Ctrl active items (type=81 Niddle, type=84 Spring, type=125 Banana1)
         listOf(
             42 to 2,
             43 to 81,
@@ -891,7 +892,7 @@ class AuditRegressionTest {
         }
 
         val dropPkts = hostOut.filter { it.op == 173 }
-        assertEquals(3, dropPkts.size, "Killing NPC on Ice06 must emit S173 scatter animation for all non-Ctrl items and exclude Ctrl items")
+        assertEquals(2, dropPkts.size, "Killing NPC on Ice06 must emit S173 scatter animation for passive items only, excluding mounts and Ctrl items")
         val iceOpen = requireNotNull(bnbemu.server.LocalMapBattleCells.forBoard("Ice06")).openCells.toSet()
         val dropped = dropPkts.map { pkt ->
             val body = Unpooled.wrappedBuffer(pkt.body)
@@ -911,8 +912,8 @@ class AuditRegressionTest {
                 body.release()
             }
         }
-        assertEquals(listOf(2, 76, 26), dropped.map { it.first })
-        assertEquals(3, dropped.map { it.second }.toSet().size, "Ice06 scattered drops must occupy distinct cells")
+        assertEquals(listOf(2, 76), dropped.map { it.first })
+        assertEquals(2, dropped.map { it.second }.toSet().size, "Ice06 scattered drops must occupy distinct cells")
     }
 
     @Test
@@ -1195,5 +1196,299 @@ class AuditRegressionTest {
                 }
             } finally { buf.release() }
         }
+    }
+
+    @Test
+    fun `Monster stage transition sends CancelBomberEvent op 140 for rejected manual bombs without affecting auto bombs or spoofs`() {
+        val (host, hostOut) = makeClient(93501, "MonsterHost")
+        val (guest, guestOut) = makeClient(93502, "MonsterGuest")
+        Lobby.join(host)
+        Lobby.join(guest)
+        Lobby.createRoom(host, "MonsterPending", "", 14)
+        Lobby.joinRoom(guest, Lobby.ROOM_NO, Lobby.ROOM_KEY, "")
+        val monPen01 = mapIdTable.entries.first { it.value.name == "MonPen01" }
+        Room.mapId = monPen01.key
+        Room.startGame(monPen01.key)
+        Lobby.setInGame(true)
+
+        // Simulate Stage 1 cleared -> endGame() sets matchRunning=false while monsterTransitionPending=true
+        val field = Room::class.java.getDeclaredField("monsterTransitionPending")
+        field.isAccessible = true
+        field.setBoolean(Room, true)
+        Room.endGame()
+        hostOut.clear(); guestOut.clear()
+
+        // 1. Manual bomb (flag1=2, bit 0x40 clear) during Stage 1->2 transition must receive op 140 CancelBomberEvent
+        val manualBuf = Unpooled.buffer()
+        try {
+            SendPacketBase(manualBuf, 3).apply {
+                Encode2(0); Encode1(0); Encode4(40); Encode1(3); Encode1(4); Encode1(0); Encode1(2)
+            }
+            with(bnbemu.handler.room.SetBomberEventReq) { manualBuf.handle(host) }
+        } finally { manualBuf.release() }
+        assertTrue(hostOut.none { it.op == 139 }, "Transition bomb must not spawn via op 139")
+        val cancel = hostOut.single { it.op == 140 }
+        val body = Unpooled.wrappedBuffer(cancel.body)
+        try {
+            assertEquals(0, body.Decode2)
+            assertEquals(0, body.Decode2)
+            assertEquals(40, body.Decode4)
+            assertFalse(body.isReadable)
+        } finally { body.release() }
+        assertTrue(guestOut.none { it.op == 140 }, "CancelBomberEvent must target only the bomb sender")
+
+        // 2. Auto-bomb (flag1=0x42, bit 0x40 set) never incremented m_pendingBombs, so op 140 must NOT be sent
+        hostOut.clear()
+        val autoBuf = Unpooled.buffer()
+        try {
+            SendPacketBase(autoBuf, 3).apply {
+                Encode2(0); Encode1(0); Encode4(48); Encode1(3); Encode1(4); Encode1(0); Encode1(0x42)
+            }
+            with(bnbemu.handler.room.SetBomberEventReq) { autoBuf.handle(host) }
+        } finally { autoBuf.release() }
+        assertTrue(hostOut.none { it.op == 140 }, "Auto-bomb rejection must not send CancelBomberEvent")
+
+        // 3. Spoofed slot by guest must NOT receive op 140
+        guestOut.clear()
+        val spoofBuf = Unpooled.buffer()
+        try {
+            SendPacketBase(spoofBuf, 3).apply {
+                Encode2(0); Encode1(0); Encode4(56); Encode1(3); Encode1(4); Encode1(0); Encode1(2)
+            }
+            with(bnbemu.handler.room.SetBomberEventReq) { spoofBuf.handle(guest) }
+        } finally { spoofBuf.release() }
+        assertTrue(guestOut.none { it.op == 140 }, "Spoofed slot must not receive CancelBomberEvent")
+
+        // 4. Invalid context subType=3 must NOT emit op 140
+        hostOut.clear()
+        val badCtxBuf = Unpooled.buffer()
+        try {
+            SendPacketBase(badCtxBuf, 3).apply {
+                Encode2(3); Encode1(0); Encode4(64); Encode1(3); Encode1(4); Encode1(0); Encode1(2)
+            }
+            with(bnbemu.handler.room.SetBomberEventReq) { badCtxBuf.handle(host) }
+        } finally { badCtxBuf.release() }
+        assertTrue(hostOut.none { it.op == 140 }, "Invalid subType=3 must not emit CancelBomberEvent")
+
+        field.setBoolean(Room, false)
+    }
+
+    @Test
+    fun `spawnZombieMedicine avoids live bomb cell using (col=gridY, row=gridX)`() {
+        val (host, hostOut) = makeClient(93601, "ZombieMedHost")
+        val (guest, _) = makeClient(93602, "ZombieMedGuest")
+        Lobby.join(host)
+        Lobby.join(guest)
+        Lobby.createRoom(host, "ZombieMedRoom", "", 0)
+        Lobby.joinRoom(guest, Lobby.ROOM_NO, Lobby.ROOM_KEY, "")
+        val zMap = mapIdTable.entries.first { it.value.name == "Zombie01" }
+        Room.mapId = zMap.key
+        Room.startGame(zMap.key)
+        Lobby.setInGame(true)
+
+        val asymmetricCell = bnbemu.server.ZombieMedicineCells.forMap("Zombie01").first { it.x != it.y }
+        // Bomb stores gridX=row, gridY=col
+        Room.addBomb(slotId = 0, gridX = asymmetricCell.y, gridY = asymmetricCell.x, bombId = 700, broadcastInitialState = false)
+        Thread.sleep(60)
+        hostOut.clear()
+        Room.onZombieMedicineSpawn(host, 0, x = asymmetricCell.x, y = asymmetricCell.y)
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2)
+        while (hostOut.none { it.op == 183 } && System.nanoTime() < deadline) Thread.sleep(10)
+
+        val drop = hostOut.single { it.op == 183 }
+        val body = Unpooled.wrappedBuffer(drop.body)
+        try {
+            body.Decode2 // seq
+            assertEquals(138, body.Decode1)
+            val row = body.Decode1
+            val col = body.Decode1
+            assertFalse(col == asymmetricCell.x && row == asymmetricCell.y,
+                "Zombie medicine must not spawn on live bomb cell (${asymmetricCell.x}, ${asymmetricCell.y})")
+        } finally { body.release() }
+    }
+
+    @Test
+    fun `EventItemReq guards short packets and respects multiplayer load barrier`() {
+        val (host, hostOut) = makeClient(93701, "BarrierHost")
+        val (guest, guestOut) = makeClient(93702, "BarrierGuest")
+        Lobby.join(host)
+        Lobby.join(guest)
+        Lobby.createRoom(host, "BarrierMonster", "", 14)
+        Lobby.joinRoom(guest, Lobby.ROOM_NO, Lobby.ROOM_KEY, "")
+        val monPen01 = mapIdTable.entries.first { it.value.name == "MonPen01" }
+        Room.mapId = monPen01.key
+        Room.startGame(monPen01.key)
+        Lobby.setInGame(true)
+
+        // Short packet must not throw
+        val shortBuf = Unpooled.wrappedBuffer(byteArrayOf(0x01, 0x02, 0x03))
+        try {
+            assertDoesNotThrow { with(EventItemReq) { shortBuf.handle(host) } }
+        } finally { shortBuf.release() }
+
+        // Host C149 alone must NOT grant MonsterControl before guest loads
+        hostOut.clear(); guestOut.clear()
+        fun sendBoardReady(c: ClientSocket, uid: Int) {
+            val b = Unpooled.buffer()
+            try {
+                SendPacketBase(b, 3).apply { Encode1(0xFF); Encode4(uid); Encode1(0); Encode4(-1) }
+                with(EventItemReq) { b.handle(c) }
+            } finally { b.release() }
+        }
+        sendBoardReady(host, 93701)
+        assertTrue(hostOut.none { it.op == 178 }, "Host C149 alone must wait for guest before broadcasting MonsterControl")
+        sendBoardReady(guest, 93702)
+        assertEquals(120, hostOut.count { it.op == 178 }, "MonsterControl must broadcast once all human clients finish loading")
+        assertEquals(120, guestOut.count { it.op == 178 })
+    }
+
+    @Test
+    fun `onBomberAction deduplicates Same-PC 2P recipients and blocks guest movement spoofing`() {
+        val (host, hostOut) = makeClient(93801, "ActionHost")
+        val (guest, guestOut) = makeClient(93802, "ActionGuest1")
+        val guestP2 = User(guest, 93803, "ActionGuest2", level = 1, lucci = 0, accountKey = "ActionGuest2")
+        guest.users.add(guestP2)
+        Lobby.join(host)
+        Lobby.join(guest)
+        Lobby.createRoom(host, "ActionRoom", "", 0)
+        Lobby.joinRoom(guest, Lobby.ROOM_NO, Lobby.ROOM_KEY, "")
+        Room.startGame(Room.mapId)
+        Lobby.setInGame(true)
+
+        // Host sends walk (action=0x40, slot=0) -> Same-PC 2P guest (slots 1 & 2) must receive op 146 ONLY ONCE
+        guestOut.clear()
+        val hostWalk = Unpooled.buffer()
+        try {
+            SendPacketBase(hostWalk, 3).apply { Encode1(0x40); Encode2(80); Encode2(80) }
+            Lobby.onBomberAction(hostWalk, host)
+        } finally { hostWalk.release() }
+        assertEquals(1, guestOut.count { it.op == 146 }, "Same-PC 2P client must not receive duplicate op 146 packets")
+
+        // Guest attempting to spoof host walk (action=0x40, slot=0) must be dropped
+        hostOut.clear()
+        val spoofWalk = Unpooled.buffer()
+        try {
+            SendPacketBase(spoofWalk, 3).apply { Encode1(0x40); Encode2(120); Encode2(120) }
+            Lobby.onBomberAction(spoofWalk, guest)
+        } finally { spoofWalk.release() }
+        assertTrue(hostOut.none { it.op == 146 }, "Guest must not spoof host movement slot")
+    }
+
+    @Test
+    fun `AILevelChangeReq, PushMovableBoxReq, SelectMapReq, and SelectColorReq enforce mode and capacity guards`() {
+        val (host, hostOut) = makeClient(93901, "Guard2Host")
+        val (guest, guestOut) = makeClient(93902, "Guard2Guest")
+        Lobby.join(host)
+        Lobby.join(guest)
+        Lobby.createRoom(host, "Guard2Room", "", 0)
+        Lobby.joinRoom(guest, Lobby.ROOM_NO, Lobby.ROOM_KEY, "")
+
+        // 1. Mode 0 must not fabricate AI via AILevelChangeReq (neither on human slot nor empty slot)
+        val aiMode0 = Unpooled.buffer()
+        try {
+            SendPacketBase(aiMode0, 3).apply { Encode1(0); Encode1(4); Encode1(1); Encode1(1) }
+            with(AILevelChangeReq) { aiMode0.handle(host) }
+        } finally { aiMode0.release() }
+        assertFalse(Room.slots[4].isAI, "Mode 0 must not allow AILevelChangeReq to create AI")
+
+        // 2. SelectMapReq must reject unknown mapId
+        val prevMap = Room.mapId
+        hostOut.clear()
+        val badMap = Unpooled.buffer()
+        try {
+            SendPacketBase(badMap, 3).apply { Encode2(0); Encode4(99999) }
+            with(SelectMapReq) { badMap.handle(host) }
+        } finally { badMap.release() }
+        assertEquals(prevMap, Room.mapId, "Unknown mapId must not overwrite Room.mapId")
+
+        // 3. PushMovableBoxReq must be ignored pre-match in an active room
+        val prePush = Unpooled.buffer()
+        try {
+            SendPacketBase(prePush, 3).apply { Encode2(777); Encode1(1); Encode1(2); Encode1(1); Encode1(3); Encode1(0) }
+            with(bnbemu.handler.room.PushMovableBoxReq) { prePush.handle(host) }
+        } finally { prePush.release() }
+        assertNull(Room.movableBoxState(777), "Pre-match PushMovableBoxReq must be rejected")
+
+        // 4. Battle mode (16) on 4-seat Ice06: maxPlayableSlots == 4, AI auto-suspends for joining human, AILevelChangeReq cannot exceed capacity, SelectColorReq locked
+        Lobby.leaveRoom(guest, isDisconnect = false)
+        Lobby.leaveRoom(host, isDisconnect = false)
+        Lobby.createRoom(host, "BattleCap", "", 16)
+        val ice06 = mapIdTable.entries.first { it.value.name == "Ice06" }
+        Room.mapId = ice06.key
+        Room.themeId = ice06.value.themeId
+        for (i in 4..7) {
+            Room.slots[i].isAI = true
+            Room.slots[i].state = 0
+        }
+        bnbemu.handler.room.fitLocalMapNpcSeats(ice06.key)
+        assertEquals(4, Lobby.maxPlayableSlots())
+        assertFalse(Room.slots[7].isAI)
+
+        // AILevelChangeReq cannot re-enable slot 7 beyond Ice06's 4-seat cap
+        val overCapAi = Unpooled.buffer()
+        try {
+            SendPacketBase(overCapAi, 3).apply { Encode1(0); Encode1(7); Encode1(20); Encode1(2) }
+            with(AILevelChangeReq) { overCapAi.handle(host) }
+        } finally { overCapAi.release() }
+        assertFalse(Room.slots[7].isAI, "AILevelChangeReq must not exceed Ice06 4-seat capacity")
+
+        // Joining guest auto-suspends one AI (slot 6) instead of being rejected
+        guestOut.clear()
+        Lobby.joinRoom(guest, Lobby.ROOM_NO, Lobby.ROOM_KEY, "")
+        assertTrue(Lobby.isInRoom(guest), "Guest must join 4-seat Battle room by suspending an excess AI")
+        assertFalse(Room.slots[6].isAI)
+        assertTrue(Room.slots[6].suspendedForMapCapacity)
+
+        // Co-op mode 16 rejects SelectColorReq and echoes current color (0)
+        Room.slots[1].color = 0
+        guestOut.clear()
+        val coopColor = Unpooled.buffer()
+        try {
+            SendPacketBase(coopColor, 3).apply { Encode1((1 shl 4) or 3) }
+            with(SelectColorReq) { coopColor.handle(guest) }
+        } finally { coopColor.release() }
+        assertEquals(0, Room.slots[1].color.toInt(), "Co-op Battle Mode must not change team color")
+        assertTrue(guestOut.any { it.op == 104 }, "Rejected SelectColorReq must echo S104 to unlock client UI")
+    }
+
+    @Test
+    fun `multiplayer Wriggle uses 0 timeLimit, post-match snapshot syncs inventory, and monster migration skips unloaded board`() {
+        val (host, hostOut) = makeClient(94001, "MpParityHost")
+        val (guest, guestOut) = makeClient(94002, "MpParityGuest")
+        Lobby.join(host)
+        Lobby.join(guest)
+        Lobby.createRoom(host, "MpWriggle", "", 0)
+        Lobby.joinRoom(guest, Lobby.ROOM_NO, Lobby.ROOM_KEY, "")
+
+        // 1. Wriggle GameBoardPeers sends timeLimitSec = 0 (not 180)
+        hostOut.clear(); guestOut.clear()
+        Lobby.broadcastMatchStart(host, replenish = false, mapName = "Wriggle01")
+        val peersPkt = hostOut.single { it.op == 136 }
+        val peersBody = Unpooled.wrappedBuffer(peersPkt.body)
+        try {
+            peersBody.Decode4 // seed
+            peersBody.Decode4 // 0
+            assertEquals(0, peersBody.Decode4, "Multiplayer Wriggle must pass timeLimitSec=0 to preserve 90s native clock")
+        } finally { peersBody.release() }
+
+        // 2. Post-match snapshot in Battle mode (16) includes op 198 inventory when includeInventory=true and omits when false
+        Room.localGameMode = 16
+        Lobby.gameType = 16
+        hostOut.clear()
+        Lobby.sendPostMatchRoomSnapshot(host, includeInventory = true)
+        assertTrue(hostOut.any { it.op == 198 }, "Post-match multiplayer snapshot must refresh localUserInventory")
+        hostOut.clear()
+        Lobby.sendPostMatchRoomSnapshot(host, includeInventory = false)
+        assertTrue(hostOut.none { it.op == 198 }, "Campaign snapshot with includeInventory=false must not send op 198")
+
+        // 3. Monster mode host disconnect while monsterBoardLoadPending=true must NOT emit premature MonsterControl
+        Room.localGameMode = 14
+        Lobby.gameType = 14
+        Room.startGame(Room.mapId)
+        Room.monsterBoardLoadPending = true
+        guestOut.clear()
+        Lobby.leaveRoom(host, isDisconnect = true)
+        assertEquals(1, Lobby.hostSlot)
+        assertTrue(guestOut.none { it.op == 178 }, "Host disconnect during unloaded Stage 2 must not emit premature MonsterControl")
     }
 }
