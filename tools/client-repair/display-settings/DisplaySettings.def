@@ -1,0 +1,7 @@
+LIBRARY DisplaySettings.dll
+EXPORTS
+    OnMainWindowCreated = OnMainWindowCreated@4
+    OpenSettingsDialog  = OpenSettingsDialog@0
+    ApplyDisplayGeometry = ApplyDisplayGeometry@4
+    CalcViewport        = CalcViewport@4
+    MapClientToLogical  = MapClientToLogical@16
