@@ -4,7 +4,7 @@
 
 ## 游玩与更新
 
-在 [最新 Release](https://github.com/Fish0731/PopTag/releases/latest) 下载 `PopTag-2010-LAN-Local-20261217.7z`，完整解压后双击 `Start.cmd`，结束时运行 `Stop.cmd`。整合包含 Java 21，无需 Maven。不能同时运行两份本地服务端。已有启动器的玩家也可以直接检查更新。
+在 [最新 Release](https://github.com/Fish0731/PopTag/releases/latest) 下载 `PopTag-2010-LAN-Local-20261218.7z`，完整解压后双击 `Start.cmd`，结束时运行 `Stop.cmd`。整合包含 Java 21，无需 Maven。不能同时运行两份本地服务端。已有启动器的玩家也可以直接检查更新。
 
 需要把客户端连到局域网或公网服务器时，双击 `client\改服务器地址.cmd`，按提示输入目标 IP；首次修改自动备份原文件，支持 `-Restore` 一键还原。
 
@@ -13,6 +13,12 @@
 更新前备份旧版 `server/data/local-accounts`，关闭旧版后，将自己的该目录复制到新版同一路径。发布包仅附“潜在游鱼”一条展示历史，不附带作者账号的金币、经验、装备或登录缓存；历史列表不代表在线状态。
 
 ## 最近更新
+
+### [v2026.12.18 · 自定义分辨率与画面设置](https://github.com/Fish0731/PopTag/releases/tag/v2026.12.18-display)
+
+- 在 **设置 → 画面设置** 中选择分辨率或输入宽高，可切换无边框全屏、保留 4:3 比例和高清、超清锐化。默认仍为 800×600。
+- 修复窗口标题乱码、切换场景时画面局部放大和开场标志偏移。关闭游戏后移走 `client/localization/display-settings/display.ini` 可恢复默认设置。
+- 本次整合 [PR #12](https://github.com/Fish0731/PopTag/pull/12)，服务端和联机协议保持不变。
 
 ### [v2026.12.17 · 怪物切关、激战与联机修复](https://github.com/Fish0731/PopTag/releases/tag/v2026.12.17-battlefix2)
 
