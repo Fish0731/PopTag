@@ -120,12 +120,12 @@
 版本号和构建目标记录在仓库根目录的 `version.json`。发布前可以生成并校验 SHA-256 文件清单：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tools/release/build-manifest.ps1 -ReleaseRoot .
-powershell -ExecutionPolicy Bypass -File tools/release/validate-release.ps1 -ReleaseRoot .
+.\tools\release\build-manifest.ps1 -ReleaseRoot .
+.\tools\release\validate-release.ps1 -ReleaseRoot .
 ```
 
 更新器缓存清理脚本默认只预览，确认输出后再追加 `-Apply`：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tools/release/clean-updater-cache.ps1 -InstallRoot ..\PopTag
+.\tools\release\clean-updater-cache.ps1 -InstallRoot ..\PopTag
 ```
