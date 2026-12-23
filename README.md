@@ -115,3 +115,17 @@
 ## 游戏启动器
 
 [v2026.11.17](https://github.com/Fish0731/PopTag/releases/tag/v2026.11.17) 提供带自动更新的游戏启动器。新玩家下载完整包；已有玩家下载 `PopTagLauncher.exe` 放进游戏根目录。工具源码和发布步骤见 [启动器说明](tools/PopTagUpdater/README.md)。
+## 发布维护工具
+
+版本号和构建目标记录在仓库根目录的 `version.json`。发布前可以生成并校验 SHA-256 文件清单：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools/release/build-manifest.ps1 -ReleaseRoot .
+powershell -ExecutionPolicy Bypass -File tools/release/validate-release.ps1 -ReleaseRoot .
+```
+
+更新器缓存清理脚本默认只预览，确认输出后再追加 `-Apply`：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools/release/clean-updater-cache.ps1 -InstallRoot ..\PopTag
+```

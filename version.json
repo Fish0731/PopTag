@@ -1,0 +1,6 @@
+{
+  "version": "v2026.11.16",
+  "runtimeJava": 21,
+  "compileJava": 17,
+  "notes": "Source snapshot version. The server targets Java 17 bytecode and runs with the bundled Java 21 runtime."
+}
